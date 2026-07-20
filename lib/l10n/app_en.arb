@@ -1,0 +1,67 @@
+{
+  "@@locale": "en",
+  "appName": "MealPulse",
+  "@appName": {
+    "description": "The name of the application"
+  },
+  "tagline": "Never Miss a Meal.",
+  "@tagline": {
+    "description": "Application tagline"
+  },
+  "goodMorning": "Good Morning",
+  "@goodMorning": {
+    "description": "Morning greeting"
+  },
+  "goodAfternoon": "Good Afternoon",
+  "@goodAfternoon": {
+    "description": "Afternoon greeting"
+  },
+  "goodEvening": "Good Evening",
+  "@goodEvening": {
+    "description": "Evening greeting"
+  },
+  "goodNight": "Good Night",
+  "@goodNight": {
+    "description": "Night greeting"
+  },
+  "breakfast": "Breakfast",
+  "@breakfast": {
+    "description": "Breakfast meal label"
+  },
+  "lunch": "Lunch",
+  "@lunch": {
+    "description": "Lunch meal label"
+  },
+  "snacks": "Snacks",
+  "@snacks": {
+    "description": "Snacks meal label"
+  },
+  "dinner": "Dinner",
+  "@dinner": {
+    "description": "Dinner meal label"
+  },
+  "nextMeal": "Next Meal",
+  "@nextMeal": {
+    "description": "Label for next meal card"
+  },
+  "todaysMeals": "Today's Meals",
+  "@todaysMeals": {
+    "description": "Section header for today's meals"
+  },
+  "uploadMenu": "Upload Menu",
+  "@uploadMenu": {
+    "description": "Upload menu button label"
+  },
+  "settings": "Settings",
+  "@settings": {
+    "description": "Settings screen title"
+  },
+  "about": "About",
+  "@about": {
+    "description": "About screen title"
+  },
+  "menuNotImported": "Menu not imported yet",
+  "@menuNotImported": {
+    "description": "Placeholder when no menu is available"
+  }
+}
