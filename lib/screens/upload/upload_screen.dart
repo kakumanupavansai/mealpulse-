@@ -10,6 +10,10 @@ import '../../providers/meal_provider.dart';
 import '../../providers/service_providers.dart';
 import '../../widgets/common/custom_button.dart';
 import '../../widgets/common/section_title.dart';
+import 'package:go_router/go_router.dart';
+import '../../routes/app_router.dart';
+import '../../core/utils/date_utils.dart';
+import '../../core/services/impl/excel_extractor_service.dart';
 
 /// Upload screen — import PDF or image menu with real OCR pipeline.
 class UploadScreen extends ConsumerWidget {
@@ -28,10 +32,31 @@ class UploadScreen extends ConsumerWidget {
       final file = result.files.first;
       if (file.path == null) return;
 
-      ref.read(uploadStateProvider.notifier).setFile(
-        path: file.path!,
+      ref.read(uploadStateProvider.notifier).setFiles(
+        paths: [file.path!],
         name: file.name,
         isPdf: true,
+      );
+    } catch (e) {
+      ref.read(uploadStateProvider.notifier).setFailure('Could not open file picker: $e');
+    }
+  }
+
+  Future<void> _pickExcel(BuildContext context, WidgetRef ref) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx', 'xls'],
+        withData: false,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      if (file.path == null) return;
+
+      ref.read(uploadStateProvider.notifier).setFiles(
+        paths: [file.path!],
+        name: file.name,
+        isPdf: false, // Excel is not PDF; extension check in _runOcr
       );
     } catch (e) {
       ref.read(uploadStateProvider.notifier).setFailure('Could not open file picker: $e');
@@ -50,16 +75,31 @@ class UploadScreen extends ConsumerWidget {
 
     try {
       final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: source,
-        imageQuality: 90,
-        maxWidth: 2048,
-      );
-      if (picked == null) return;
+      List<XFile> pickedFiles = [];
+      
+      if (source == ImageSource.camera) {
+        final picked = await picker.pickImage(
+          source: source,
+          imageQuality: 90,
+          maxWidth: 2048,
+        );
+        if (picked != null) pickedFiles.add(picked);
+      } else {
+        pickedFiles = await picker.pickMultiImage(
+          imageQuality: 90,
+          maxWidth: 2048,
+        );
+      }
+      if (pickedFiles.isEmpty) return;
 
-      ref.read(uploadStateProvider.notifier).setFile(
-        path: picked.path,
-        name: picked.name,
+      final paths = pickedFiles.map((e) => e.path).toList();
+      final name = pickedFiles.length == 1 
+          ? pickedFiles.first.name 
+          : '${pickedFiles.length} Images';
+
+      ref.read(uploadStateProvider.notifier).setFiles(
+        paths: paths,
+        name: name,
         isPdf: false,
       );
     } catch (e) {
@@ -67,32 +107,96 @@ class UploadScreen extends ConsumerWidget {
     }
   }
 
-  // ── OCR Pipeline ─────────────────────────────────────────────────────────
+  // ── OCR / Excel Pipeline ──────────────────────────────────────────────────
+
+  /// Returns true when [path] is an Excel file (.xlsx or .xls).
+  bool _isExcelPath(String path) {
+    final ext = path.split('.').last.toLowerCase();
+    return ext == 'xlsx' || ext == 'xls';
+  }
 
   Future<void> _runOcr(BuildContext context, WidgetRef ref) async {
     final state   = ref.read(uploadStateProvider);
-    final path    = state.selectedFilePath;
-    if (path == null) return;
+    final paths   = state.selectedFilePaths;
+    if (paths == null || paths.isEmpty) return;
 
     ref.read(uploadStateProvider.notifier).setProcessing();
 
-    try {
-      final ocrService = ref.read(ocrServiceProvider);
-      final result = state.isPdf
-          ? await ocrService.extractFromPdf(path)
-          : await ocrService.extractFromImage(path);
+    final onProgress = (String msg) {
+      ref.read(uploadStateProvider.notifier).setProgress(msg);
+    };
 
-      if (!result.success || result.parsedMenus.isEmpty) {
+    try {
+      // ── Excel branch: never touch OCR ──────────────────────────────────
+      if (_isExcelPath(paths.first)) {
+        final excelService = ExcelExtractorService();
+        final result = await excelService.extractFromExcel(
+          paths.first,
+          onProgress: onProgress,
+        );
+
+        if (!result.success || result.parsedMenus.isEmpty) {
+          final msg = result.error ?? 'No menu data could be extracted from the Excel file.';
+          ref.read(uploadStateProvider.notifier).setFailure(msg);
+          _showSnackBar(context, msg, isError: true);
+          return;
+        }
+
+        ref.read(uploadStateProvider.notifier).setIdle();
+        if (!context.mounted) return;
+        context.push(
+          AppRoutes.ocrReview,
+          extra: {'menus': result.parsedMenus},
+        );
+        return;
+      }
+
+      // ── PDF / Image branch: unchanged OCR pipeline ─────────────────────
+      final ocrService = ref.read(ocrServiceProvider);
+
+      final result = state.isPdf
+          ? await ocrService.extractFromPdf(paths.first, onProgress: onProgress)
+          : await ocrService.extractFromImages(paths, onProgress: onProgress);
+
+      var finalMenus = result.parsedMenus;
+
+      if (result.success && finalMenus.isEmpty && result.rawText.trim().isNotEmpty) {
+        if (!context.mounted) return;
+        final selectedDate = await showDatePicker(
+          context: context,
+          initialDate: DateTime.now(),
+          firstDate: DateTime(2020),
+          lastDate: DateTime(2030),
+          helpText: 'Select Menu Date',
+          confirmText: 'Continue',
+        );
+
+        if (selectedDate == null) {
+          ref.read(uploadStateProvider.notifier).setFailure('Import cancelled.');
+          return;
+        }
+
+        finalMenus = await ocrService.parseMenuText(
+          result.rawText,
+          fallbackDate: MealDateUtils.toIso(selectedDate),
+          onProgress: onProgress,
+        );
+      }
+
+      if (!result.success || finalMenus.isEmpty) {
         final msg = result.error ?? 'No menu data could be extracted.';
         ref.read(uploadStateProvider.notifier).setFailure(msg);
         _showSnackBar(context, msg, isError: true);
         return;
       }
 
-      await ref.read(uploadStateProvider.notifier).setSuccess(result.parsedMenus);
-      _showSnackBar(
-        context,
-        '✅ Imported ${result.parsedMenus.length} days of menus!',
+      ref.read(uploadStateProvider.notifier).setIdle();
+
+      // Navigate to OCR Review Screen with all parsed menus
+      if (!context.mounted) return;
+      context.push(
+        AppRoutes.ocrReview,
+        extra: {'menus': finalMenus},
       );
     } catch (e) {
       final msg = 'Processing failed: $e';
@@ -145,8 +249,23 @@ class UploadScreen extends ConsumerWidget {
               tag: 'Best quality',
               tagColor: AppColors.success,
               isSelected: uploadState.isPdf &&
-                  uploadState.selectedFilePath != null,
+                  uploadState.selectedFilePaths != null,
               onTap: () => _pickPdf(context, ref),
+            ),
+            const SizedBox(height: 12),
+            _OptionCard(
+              icon: Icons.table_chart_rounded,
+              iconBg: const Color(0xFFE6F4EA),
+              iconColor: const Color(0xFF1E8449),
+              title: 'Choose Excel',
+              subtitle: 'Import .xlsx menu spreadsheet directly',
+              tag: 'Structured data',
+              tagColor: const Color(0xFF1E8449),
+              isSelected: !uploadState.isPdf &&
+                  uploadState.selectedFilePaths != null &&
+                  (uploadState.selectedFileName?.toLowerCase().endsWith('.xlsx') == true ||
+                   uploadState.selectedFileName?.toLowerCase().endsWith('.xls') == true),
+              onTap: () => _pickExcel(context, ref),
             ),
             const SizedBox(height: 12),
             _OptionCard(
@@ -158,7 +277,9 @@ class UploadScreen extends ConsumerWidget {
               tag: 'Easy import',
               tagColor: AppColors.primary,
               isSelected: !uploadState.isPdf &&
-                  uploadState.selectedFilePath != null,
+                  uploadState.selectedFilePaths != null &&
+                  uploadState.selectedFileName?.toLowerCase().endsWith('.xlsx') != true &&
+                  uploadState.selectedFileName?.toLowerCase().endsWith('.xls') != true,
               onTap: () => _pickImage(context, ref),
             ),
             const SizedBox(height: 20),
@@ -168,6 +289,8 @@ class UploadScreen extends ConsumerWidget {
               _SelectedFileChip(
                 name: uploadState.selectedFileName!,
                 isPdf: uploadState.isPdf,
+                isExcel: uploadState.selectedFileName?.toLowerCase().endsWith('.xlsx') == true ||
+                         uploadState.selectedFileName?.toLowerCase().endsWith('.xls') == true,
                 onClear: () => ref.read(uploadStateProvider.notifier).reset(),
               ),
               const SizedBox(height: 16),
@@ -195,6 +318,20 @@ class UploadScreen extends ConsumerWidget {
               const SizedBox(height: 12),
             ],
 
+            if (uploadState.status == UploadStatus.processing && uploadState.progressMessage != null) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12.0),
+                child: Text(
+                  uploadState.progressMessage!,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+
             // ── Import button ──────────────────────────────────────────────
             AppFilledButton(
               label: uploadState.status == UploadStatus.processing
@@ -204,7 +341,7 @@ class UploadScreen extends ConsumerWidget {
                   ? null
                   : Icons.auto_awesome_rounded,
               isLoading: uploadState.status == UploadStatus.processing,
-              onTap: uploadState.selectedFilePath != null &&
+              onTap: uploadState.selectedFilePaths != null &&
                       uploadState.status != UploadStatus.processing
                   ? () => _runOcr(context, ref)
                   : null,
@@ -250,7 +387,7 @@ class _HeroIllustration extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: AppColors.primary.withOpacity(0.15),
+          color: AppColors.primary.withValues(alpha: 0.15),
         ),
       ),
       child: Stack(
@@ -264,7 +401,7 @@ class _HeroIllustration extends StatelessWidget {
               width: 70,
               height: 70,
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.08),
+                color: AppColors.primary.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
             ),
@@ -276,7 +413,7 @@ class _HeroIllustration extends StatelessWidget {
               width: 50,
               height: 50,
               decoration: BoxDecoration(
-                color: AppColors.accent.withOpacity(0.08),
+                color: AppColors.accent.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
             ),
@@ -293,7 +430,7 @@ class _HeroIllustration extends StatelessWidget {
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primary.withOpacity(0.3),
+                      color: AppColors.primary.withValues(alpha: 0.3),
                       blurRadius: 16,
                       offset: const Offset(0, 6),
                     ),
@@ -314,7 +451,7 @@ class _HeroIllustration extends StatelessWidget {
               Text(
                 'Scan once. Never miss a meal.',
                 style: TextStyle(
-                  color: AppColors.primary.withOpacity(0.6),
+                  color: AppColors.primary.withValues(alpha: 0.6),
                   fontSize: 12,
                 ),
               ),
@@ -361,7 +498,7 @@ class _OptionCard extends StatelessWidget {
       curve: Curves.easeInOut,
       decoration: BoxDecoration(
         color: isSelected
-            ? AppColors.primaryContainer.withOpacity(isDark ? 0.3 : 1)
+            ? AppColors.primaryContainer.withValues(alpha: isDark ? 0.3 : 1)
             : (isDark ? AppColors.surfaceVariantDark : Colors.white),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
@@ -371,7 +508,7 @@ class _OptionCard extends StatelessWidget {
         boxShadow: isSelected
             ? [
                 BoxShadow(
-                  color: AppColors.primary.withOpacity(0.12),
+                  color: AppColors.primary.withValues(alpha: 0.12),
                   blurRadius: 16,
                   offset: const Offset(0, 4),
                 ),
@@ -416,7 +553,7 @@ class _OptionCard extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: tagColor.withOpacity(0.12),
+                              color: tagColor.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(100),
                             ),
                             child: Text(
@@ -463,28 +600,36 @@ class _OptionCard extends StatelessWidget {
 class _SelectedFileChip extends StatelessWidget {
   final String name;
   final bool isPdf;
+  final bool isExcel;
   final VoidCallback onClear;
 
   const _SelectedFileChip({
     required this.name,
     required this.isPdf,
     required this.onClear,
+    this.isExcel = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final IconData fileIcon = isPdf
+        ? Icons.picture_as_pdf_rounded
+        : isExcel
+            ? Icons.table_chart_rounded
+            : Icons.image_rounded;
+
     return AnimatedContainer(
       duration: AppDimensions.animMedium,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.successContainer,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.success.withOpacity(0.3)),
+        border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
           Icon(
-            isPdf ? Icons.picture_as_pdf_rounded : Icons.image_rounded,
+            fileIcon,
             color: AppColors.success,
             size: 18,
           ),
@@ -521,7 +666,7 @@ class _TipBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.infoContainer,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.info.withOpacity(0.2)),
+        border: Border.all(color: AppColors.info.withValues(alpha: 0.2)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -531,10 +676,10 @@ class _TipBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'For best results, use a clear PDF from a digital source. '
+              'For best results, use a clear PDF from a digital source or an .xlsx spreadsheet. '
               'If using a photo, ensure good lighting and no glare.',
               style: TextStyle(
-                color: AppColors.info.withOpacity(0.85),
+                color: AppColors.info.withValues(alpha: 0.85),
                 fontSize: 12,
                 height: 1.5,
               ),
@@ -668,7 +813,7 @@ class _StatusBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withOpacity(0.25)),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -773,7 +918,7 @@ class _SourceTile extends StatelessWidget {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: color.withOpacity(0.12),
+          color: color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Icon(icon, color: color, size: 22),

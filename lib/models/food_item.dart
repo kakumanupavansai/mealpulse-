@@ -32,6 +32,10 @@ class FoodItem extends Equatable {
   @HiveField(7)
   final String? nutritionInfoId;
 
+  /// Meal category: 'Veg', 'Non-Veg', or 'Special'.
+  @HiveField(8)
+  final String category;
+
   const FoodItem({
     required this.id,
     required this.name,
@@ -41,6 +45,7 @@ class FoodItem extends Equatable {
     this.isGlutenFree = false,
     this.allergenInfo,
     this.nutritionInfoId,
+    this.category = 'Veg',
   });
 
   /// Creates a new [FoodItem] with a generated unique ID.
@@ -52,6 +57,7 @@ class FoodItem extends Equatable {
     bool isGlutenFree = false,
     String? allergenInfo,
     String? nutritionInfoId,
+    String category = 'Veg',
   }) =>
       FoodItem(
         id: const Uuid().v4(),
@@ -62,6 +68,7 @@ class FoodItem extends Equatable {
         isGlutenFree: isGlutenFree,
         allergenInfo: allergenInfo,
         nutritionInfoId: nutritionInfoId,
+        category: category,
       );
 
   FoodItem copyWith({
@@ -72,6 +79,7 @@ class FoodItem extends Equatable {
     bool? isGlutenFree,
     String? allergenInfo,
     String? nutritionInfoId,
+    String? category,
   }) =>
       FoodItem(
         id: id,
@@ -82,6 +90,7 @@ class FoodItem extends Equatable {
         isGlutenFree: isGlutenFree ?? this.isGlutenFree,
         allergenInfo: allergenInfo ?? this.allergenInfo,
         nutritionInfoId: nutritionInfoId ?? this.nutritionInfoId,
+        category: category ?? this.category,
       );
 
   @override
@@ -94,6 +103,7 @@ class FoodItem extends Equatable {
         isGlutenFree,
         allergenInfo,
         nutritionInfoId,
+        category,
       ];
 
   @override

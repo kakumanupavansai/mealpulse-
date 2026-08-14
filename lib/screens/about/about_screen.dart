@@ -158,7 +158,7 @@ class AboutScreen extends StatelessWidget {
                           color: Theme.of(context)
                               .colorScheme
                               .onSurfaceVariant
-                              .withOpacity(0.5),
+                              .withValues(alpha: 0.5),
                           fontSize: 11,
                         ),
                       ),
@@ -200,7 +200,7 @@ class _HeroBanner extends StatelessWidget {
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.15),
+                        color: Colors.black.withValues(alpha: 0.15),
                         blurRadius: 24,
                         offset: const Offset(0, 8),
                       ),
@@ -218,7 +218,7 @@ class _HeroBanner extends StatelessWidget {
                 Text(
                   AppStrings.tagline,
                   style: AppTypography.tagline.copyWith(
-                    color: Colors.white.withOpacity(0.85),
+                    color: Colors.white.withValues(alpha: 0.85),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -226,7 +226,7 @@ class _HeroBanner extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 14, vertical: 5),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
+                    color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(100),
                   ),
                   child: const Text(
@@ -255,7 +255,7 @@ class _Circ extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(opacity),
+          color: Colors.white.withValues(alpha: opacity),
           shape: BoxShape.circle,
         ),
       );
@@ -393,7 +393,7 @@ class _FeaturesCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: f.$3.withOpacity(0.1),
+                      color: f.$3.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(100),
                     ),
                     child: Row(

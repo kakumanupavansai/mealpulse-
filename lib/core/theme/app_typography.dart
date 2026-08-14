@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../constants/app_colors.dart';
-import '../constants/app_dimensions.dart';
 
 /// MealPulse typography system using Poppins from Google Fonts.
 abstract final class AppTypography {

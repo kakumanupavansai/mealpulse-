@@ -8,6 +8,8 @@ import '../../models/daily_menu.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
 import '../../providers/meal_provider.dart';
+import 'package:go_router/go_router.dart';
+import '../../routes/app_router.dart';
 
 /// Calendar screen with a monthly grid and bottom-sheet day detail.
 class CalendarScreen extends ConsumerStatefulWidget {
@@ -30,10 +32,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     _selectedDate = MealDateUtils.today;
   }
 
-  void _prevMonth() =>
-      setState(() => _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month - 1));
-  void _nextMonth() =>
-      setState(() => _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month + 1));
+  void _prevMonth() {
+    final next = DateTime(_focusedMonth.year, _focusedMonth.month - 1);
+    setState(() => _focusedMonth = next);
+    ref.read(calendarMonthProvider.notifier).state = next;
+  }
+  
+  void _nextMonth() {
+    final next = DateTime(_focusedMonth.year, _focusedMonth.month + 1);
+    setState(() => _focusedMonth = next);
+    ref.read(calendarMonthProvider.notifier).state = next;
+  }
 
   void _onDayTap(DateTime date, Map<String, DailyMenu> menus) {
     setState(() => _selectedDate = date);
@@ -73,10 +82,13 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         actions: [
           IconButton(
             onPressed: () {
+              final today = MealDateUtils.today;
               setState(() {
-                _focusedMonth = MealDateUtils.today;
-                _selectedDate = MealDateUtils.today;
+                _focusedMonth = today;
+                _selectedDate = today;
               });
+              ref.read(calendarMonthProvider.notifier).state = today;
+              ref.read(selectedDateProvider.notifier).state = today;
             },
             icon: const Icon(Icons.today_rounded),
             tooltip: 'Go to today',
@@ -116,35 +128,39 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           // ── Grid ─────────────────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                childAspectRatio: 1.0,
-                mainAxisSpacing: 2,
-                crossAxisSpacing: 2,
-              ),
-              itemCount: cells.length,
-              itemBuilder: (ctx, i) {
-                final date = cells[i];
-                final isCurrent = date.month == _focusedMonth.month;
-                final isToday = MealDateUtils.isToday(date);
-                final isSelected = MealDateUtils.isSameDay(date, _selectedDate);
-                final iso = MealDateUtils.toIso(date);
-                final hasMeals = menus.containsKey(iso) && isCurrent;
-                final isSunday = date.weekday == DateTime.sunday;
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              child: GridView.builder(
+                key: ValueKey(_focusedMonth.toIso8601String()),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  childAspectRatio: 1.0,
+                  mainAxisSpacing: 2,
+                  crossAxisSpacing: 2,
+                ),
+                itemCount: cells.length,
+                itemBuilder: (ctx, i) {
+                  final date = cells[i];
+                  final isCurrent = date.month == _focusedMonth.month;
+                  final isToday = MealDateUtils.isToday(date);
+                  final isSelected = MealDateUtils.isSameDay(date, _selectedDate);
+                  final iso = MealDateUtils.toIso(date);
+                  final hasMeals = menus.containsKey(iso) && isCurrent;
+                  final isSunday = date.weekday == DateTime.sunday;
 
-                return _CalendarDayTile(
-                  date: date,
-                  isCurrent: isCurrent,
-                  isToday: isToday,
-                  isSelected: isSelected,
-                  hasMeals: hasMeals,
-                  isSunday: isSunday,
-                  onTap: isCurrent ? () => _onDayTap(date, menus) : null,
-                );
-              },
+                  return _CalendarDayTile(
+                    date: date,
+                    isCurrent: isCurrent,
+                    isToday: isToday,
+                    isSelected: isSelected,
+                    hasMeals: hasMeals,
+                    isSunday: isSunday,
+                    onTap: isCurrent ? () => _onDayTap(date, menus) : null,
+                  );
+                },
+              ),
             ),
           ),
 
@@ -281,14 +297,14 @@ class _CalendarDayTile extends StatelessWidget {
       textColor = Colors.white;
       fontWeight = FontWeight.w700;
     } else if (isSunday && isCurrent) {
-      bg = AppColors.successContainer.withOpacity(0.5);
+      bg = AppColors.successContainer.withValues(alpha: 0.5);
       textColor = AppColors.success;
       fontWeight = FontWeight.w600;
     } else {
       bg = null;
       textColor = isCurrent
           ? theme.colorScheme.onSurface
-          : theme.colorScheme.onSurface.withOpacity(0.2);
+          : theme.colorScheme.onSurface.withValues(alpha: 0.2);
       fontWeight = FontWeight.w400;
     }
 
@@ -382,7 +398,7 @@ class _DayBottomSheet extends StatelessWidget {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.15),
+              color: Colors.black.withValues(alpha: 0.15),
               blurRadius: 24,
               offset: const Offset(0, -4),
             ),
@@ -426,6 +442,16 @@ class _DayBottomSheet extends StatelessWidget {
                     ],
                   ),
                   const Spacer(),
+                  if (meals.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.edit_calendar_rounded, size: 20),
+                      color: theme.colorScheme.primary,
+                      tooltip: 'Edit Menu',
+                      onPressed: () {
+                        context.pop(); // close bottom sheet
+                        context.push(AppRoutes.dailyMenuEdit, extra: {'date': MealDateUtils.toIso(date)});
+                      },
+                    ),
                   if (MealDateUtils.isToday(date))
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -478,7 +504,7 @@ class _DayBottomSheet extends StatelessWidget {
             // Meals list
             Expanded(
               child: meals.isEmpty
-                  ? _NoMealsState()
+                  ? _NoMealsState(date: date)
                   : ListView.separated(
                       controller: controller,
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
@@ -527,7 +553,7 @@ class _SheetMealRow extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: accent.withOpacity(0.12),
+              color: accent.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
@@ -564,13 +590,22 @@ class _SheetMealRow extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: accent.withOpacity(0.1),
+                            color: (f.category == 'Non-Veg'
+                                    ? AppColors.error
+                                    : f.category == 'Special'
+                                        ? AppColors.accent
+                                        : accent)
+                                .withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(100),
                           ),
                           child: Text(
-                            f.name,
+                            '${f.category == 'Non-Veg' ? '🍗 ' : f.category == 'Special' ? '⭐ ' : '🥦 '}${f.name}',
                             style: TextStyle(
-                              color: accent,
+                              color: f.category == 'Non-Veg'
+                                  ? AppColors.error
+                                  : f.category == 'Special'
+                                      ? AppColors.accent
+                                      : accent,
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
                             ),
@@ -589,6 +624,9 @@ class _SheetMealRow extends StatelessWidget {
 }
 
 class _NoMealsState extends StatelessWidget {
+  final DateTime date;
+  const _NoMealsState({required this.date});
+
   @override
   Widget build(BuildContext context) {
     return Center(
@@ -600,13 +638,26 @@ class _NoMealsState extends StatelessWidget {
               color: Theme.of(context)
                   .colorScheme
                   .onSurfaceVariant
-                  .withOpacity(0.3)),
+                  .withValues(alpha: 0.3)),
           const SizedBox(height: 12),
           Text(
-            'No meals planned for this day',
+            'No menu found for this date.',
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
               fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 20),
+          TextButton.icon(
+            onPressed: () {
+              context.pop();
+              context.push(AppRoutes.dailyMenuEdit, extra: {'date': MealDateUtils.toIso(date)});
+            },
+            icon: const Icon(Icons.add_rounded, size: 20),
+            label: const Text('Create Menu'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              textStyle: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
         ],

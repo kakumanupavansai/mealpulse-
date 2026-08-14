@@ -53,6 +53,7 @@ class ReminderSettings extends Equatable {
   @HiveField(3)
   final bool dinnerEnabled;
 
+  // Legacy offset field
   @HiveField(4)
   final ReminderOffset offset;
 
@@ -62,6 +63,31 @@ class ReminderSettings extends Equatable {
   @HiveField(6)
   final bool vibrationEnabled;
 
+  // New independent fields (fallback to defaults if missing)
+  @HiveField(7, defaultValue: 15)
+  final int breakfastStartOffset;
+
+  @HiveField(8, defaultValue: -1)
+  final int breakfastEndOffset;
+
+  @HiveField(9, defaultValue: 15)
+  final int lunchStartOffset;
+
+  @HiveField(10, defaultValue: -1)
+  final int lunchEndOffset;
+
+  @HiveField(11, defaultValue: 15)
+  final int snacksStartOffset;
+
+  @HiveField(12, defaultValue: -1)
+  final int snacksEndOffset;
+
+  @HiveField(13, defaultValue: 15)
+  final int dinnerStartOffset;
+
+  @HiveField(14, defaultValue: -1)
+  final int dinnerEndOffset;
+
   const ReminderSettings({
     this.breakfastEnabled = true,
     this.lunchEnabled = true,
@@ -70,6 +96,14 @@ class ReminderSettings extends Equatable {
     this.offset = ReminderOffset.fifteenMinutes,
     this.soundName = 'default',
     this.vibrationEnabled = true,
+    this.breakfastStartOffset = 15,
+    this.breakfastEndOffset = -1,
+    this.lunchStartOffset = 15,
+    this.lunchEndOffset = -1,
+    this.snacksStartOffset = 15,
+    this.snacksEndOffset = -1,
+    this.dinnerStartOffset = 15,
+    this.dinnerEndOffset = -1,
   });
 
   /// Default reminder settings.
@@ -83,6 +117,14 @@ class ReminderSettings extends Equatable {
     ReminderOffset? offset,
     String? soundName,
     bool? vibrationEnabled,
+    int? breakfastStartOffset,
+    int? breakfastEndOffset,
+    int? lunchStartOffset,
+    int? lunchEndOffset,
+    int? snacksStartOffset,
+    int? snacksEndOffset,
+    int? dinnerStartOffset,
+    int? dinnerEndOffset,
   }) =>
       ReminderSettings(
         breakfastEnabled: breakfastEnabled ?? this.breakfastEnabled,
@@ -92,6 +134,14 @@ class ReminderSettings extends Equatable {
         offset: offset ?? this.offset,
         soundName: soundName ?? this.soundName,
         vibrationEnabled: vibrationEnabled ?? this.vibrationEnabled,
+        breakfastStartOffset: breakfastStartOffset ?? this.breakfastStartOffset,
+        breakfastEndOffset: breakfastEndOffset ?? this.breakfastEndOffset,
+        lunchStartOffset: lunchStartOffset ?? this.lunchStartOffset,
+        lunchEndOffset: lunchEndOffset ?? this.lunchEndOffset,
+        snacksStartOffset: snacksStartOffset ?? this.snacksStartOffset,
+        snacksEndOffset: snacksEndOffset ?? this.snacksEndOffset,
+        dinnerStartOffset: dinnerStartOffset ?? this.dinnerStartOffset,
+        dinnerEndOffset: dinnerEndOffset ?? this.dinnerEndOffset,
       );
 
   @override
@@ -103,5 +153,13 @@ class ReminderSettings extends Equatable {
         offset,
         soundName,
         vibrationEnabled,
+        breakfastStartOffset,
+        breakfastEndOffset,
+        lunchStartOffset,
+        lunchEndOffset,
+        snacksStartOffset,
+        snacksEndOffset,
+        dinnerStartOffset,
+        dinnerEndOffset,
       ];
 }

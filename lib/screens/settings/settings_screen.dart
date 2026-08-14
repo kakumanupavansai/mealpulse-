@@ -33,6 +33,19 @@ class SettingsScreen extends ConsumerWidget {
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.only(bottom: AppDimensions.bottomNavHeight + 16),
         children: [
+          // ── Dietary Preference ─────────────────────────────────────────────
+          const _SectionHeader(label: 'Dietary Preference', icon: Icons.restaurant_menu_rounded),
+          _Card(children: [
+            SettingsTile(
+              icon: Icons.restaurant_rounded,
+              iconColor: AppColors.primary,
+              iconBgColor: AppColors.primaryContainer,
+              title: 'Meal Preference',
+              subtitle: 'Current display preference: ${settings.mealPreference}',
+              onTap: () => _showMealPreferencePicker(context, ref, settings.mealPreference),
+            ),
+          ]),
+
           // ── Notifications ──────────────────────────────────────────────────
           const _SectionHeader(label: 'Notifications', icon: Icons.notifications_outlined),
           _Card(children: [
@@ -70,14 +83,65 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.notifications_none_rounded,
               iconColor: AppColors.info,
               iconBgColor: AppColors.infoContainer,
-              title: 'Test Notification',
+              title: 'Test Immediate Notification',
               subtitle: 'Send an immediate test reminder',
               onTap: () async {
                 await ref.read(settingsProvider.notifier).sendTestNotification();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: const Text('🔔 Test notification sent!'),
+                      content: const Text('🔔 Immediate test notification sent!'),
+                      backgroundColor: AppColors.success,
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  );
+                }
+              },
+            ),
+            const Divider(indent: 72, height: 1),
+            SettingsTile(
+              icon: Icons.timer_outlined,
+              iconColor: AppColors.warning,
+              iconBgColor: AppColors.warningContainer,
+              title: 'Test Scheduled Notification (1 Min)',
+              subtitle: 'Schedule reminder to fire in 1 minute',
+              onTap: () async {
+                await ref.read(settingsProvider.notifier).scheduleTestNotification1Min();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('⏱️ Scheduled test notification set for 1 minute from now! Check tray.'),
+                      backgroundColor: AppColors.success,
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  );
+                }
+              },
+            ),
+            const Divider(indent: 72, height: 1),
+            SettingsTile(
+              icon: Icons.battery_saver_rounded,
+              iconColor: AppColors.primary,
+              iconBgColor: AppColors.primaryContainer,
+              title: 'Battery & Background Restrictions',
+              subtitle: 'Optimization info for OnePlus / Android devices',
+              onTap: () => _showBatteryOptimizationDialog(context),
+            ),
+            const Divider(indent: 72, height: 1),
+            SettingsTile(
+              icon: Icons.refresh_rounded,
+              iconColor: AppColors.accent,
+              iconBgColor: AppColors.accent.withValues(alpha: 0.1),
+              title: 'Rebuild Schedule',
+              subtitle: 'Refresh all scheduled reminders',
+              onTap: () async {
+                await ref.read(settingsProvider.notifier).rebuildNotificationSchedule();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('🔄 Schedule rebuilt successfully!'),
                       backgroundColor: AppColors.success,
                       behavior: SnackBarBehavior.floating,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -105,26 +169,30 @@ class SettingsScreen extends ConsumerWidget {
           _Card(children: [
             _ReminderOffsetTile(
               type: MealType.breakfast,
-              startOffset: '15 min before',
-              endOffset: '20 min after',
+              startOffset: settings.reminderSettings.breakfastStartOffset,
+              endOffset: settings.reminderSettings.breakfastEndOffset,
+              enabled: settings.reminderSettings.breakfastEnabled,
             ),
             const Divider(indent: 72, height: 1),
             _ReminderOffsetTile(
               type: MealType.lunch,
-              startOffset: '15 min before',
-              endOffset: '20 min after',
+              startOffset: settings.reminderSettings.lunchStartOffset,
+              endOffset: settings.reminderSettings.lunchEndOffset,
+              enabled: settings.reminderSettings.lunchEnabled,
             ),
             const Divider(indent: 72, height: 1),
             _ReminderOffsetTile(
               type: MealType.snacks,
-              startOffset: '10 min before',
-              endOffset: '15 min after',
+              startOffset: settings.reminderSettings.snacksStartOffset,
+              endOffset: settings.reminderSettings.snacksEndOffset,
+              enabled: settings.reminderSettings.snacksEnabled,
             ),
             const Divider(indent: 72, height: 1),
             _ReminderOffsetTile(
               type: MealType.dinner,
-              startOffset: '15 min before',
-              endOffset: '20 min after',
+              startOffset: settings.reminderSettings.dinnerStartOffset,
+              endOffset: settings.reminderSettings.dinnerEndOffset,
+              enabled: settings.reminderSettings.dinnerEnabled,
             ),
           ]),
 
@@ -213,6 +281,86 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  static void _showMealPreferencePicker(BuildContext context, WidgetRef ref, String current) {
+    showDialog(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Select Meal Preference'),
+        children: [
+          RadioListTile<String>(
+            value: 'Veg',
+            groupValue: current,
+            title: const Text('🥦 Veg'),
+            subtitle: const Text('Vegetarian food items'),
+            onChanged: (val) {
+              if (val != null) {
+                ref.read(settingsProvider.notifier).setMealPreference(val);
+                Navigator.pop(ctx);
+              }
+            },
+          ),
+          RadioListTile<String>(
+            value: 'Non-Veg',
+            groupValue: current,
+            title: const Text('🍗 Non-Veg'),
+            subtitle: const Text('Non-Vegetarian food items'),
+            onChanged: (val) {
+              if (val != null) {
+                ref.read(settingsProvider.notifier).setMealPreference(val);
+                Navigator.pop(ctx);
+              }
+            },
+          ),
+          RadioListTile<String>(
+            value: 'Special',
+            groupValue: current,
+            title: const Text('⭐ Special'),
+            subtitle: const Text('Special menu items'),
+            onChanged: (val) {
+              if (val != null) {
+                ref.read(settingsProvider.notifier).setMealPreference(val);
+                Navigator.pop(ctx);
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  static void _showBatteryOptimizationDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Battery & Background Restrictions'),
+        content: const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'On devices running Android 13+ (such as OnePlus Nord CE / OxygenOS, Xiaomi MIUI, or Samsung OneUI), background battery optimization might restrict scheduled alarms.',
+                style: TextStyle(fontSize: 14),
+              ),
+              SizedBox(height: 12),
+              Text('Recommended Steps:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              SizedBox(height: 6),
+              Text('1. Go to OS Settings → Apps → MealPulse → Battery.'),
+              Text('2. Change setting to "Unrestricted" or "Don\'t optimize".'),
+              Text('3. Ensure "Allow background activity" is enabled.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Got It'),
+          ),
         ],
       ),
     );
@@ -352,7 +500,7 @@ class _MealTimingTile extends ConsumerWidget {
         width: 40,
         height: 40,
         decoration: BoxDecoration(
-          color: accent.withOpacity(0.12),
+          color: accent.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Center(child: Text(type.emoji, style: const TextStyle(fontSize: 20))),
@@ -362,7 +510,7 @@ class _MealTimingTile extends ConsumerWidget {
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: accent.withOpacity(0.1),
+          color: accent.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(100),
         ),
         child: Text(
@@ -407,19 +555,21 @@ class _MealTimingTile extends ConsumerWidget {
 
 // ─── Reminder Offset Tile ──────────────────────────────────────────────────────
 
-class _ReminderOffsetTile extends StatelessWidget {
+class _ReminderOffsetTile extends ConsumerWidget {
   final MealType type;
-  final String startOffset;
-  final String endOffset;
+  final int startOffset;
+  final int endOffset;
+  final bool enabled;
 
   const _ReminderOffsetTile({
     required this.type,
     required this.startOffset,
     required this.endOffset,
+    required this.enabled,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final accent = switch (type) {
       MealType.breakfast => AppColors.breakfastColor,
@@ -427,38 +577,74 @@ class _ReminderOffsetTile extends StatelessWidget {
       MealType.snacks => AppColors.snacksColor,
       MealType.dinner => AppColors.dinnerColor,
     };
+    
+    final startStr = startOffset < 0 ? 'Disabled' : '${startOffset}m before';
+    final endStr = endOffset < 0 ? 'Disabled' : '${endOffset}m before end';
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: accent.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(child: Text(type.emoji, style: const TextStyle(fontSize: 20))),
+    return InkWell(
+      onTap: () {
+        showModalBottomSheet(
+          context: context,
+          backgroundColor: Colors.transparent,
+          isScrollControlled: true,
+          builder: (_) => _ReminderOffsetPickerSheet(
+            type: type,
+            initialStart: startOffset,
+            initialEnd: endOffset,
+            initialEnabled: enabled,
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(type.displayName, style: AppTypography.settingsTile),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    _OffsetChip(label: 'Start', value: startOffset, color: AppColors.primary),
-                    const SizedBox(width: 8),
-                    _OffsetChip(label: 'End', value: endOffset, color: AppColors.accent),
-                  ],
-                ),
-              ],
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: enabled ? accent.withValues(alpha: 0.1) : theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Center(
+                child: Text(type.emoji, style: TextStyle(fontSize: 20, color: enabled ? null : Colors.grey)),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(type.displayName, style: AppTypography.settingsTile.copyWith(
+                    color: enabled ? null : theme.colorScheme.onSurfaceVariant,
+                  )),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      _OffsetChip(label: 'Start', value: startStr, color: enabled ? AppColors.primary : Colors.grey),
+                      const SizedBox(width: 8),
+                      _OffsetChip(label: 'End', value: endStr, color: enabled ? AppColors.accent : Colors.grey),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Switch(
+              value: enabled,
+              onChanged: (val) {
+                final settings = ref.read(settingsProvider);
+                var rs = settings.reminderSettings;
+                rs = switch (type) {
+                  MealType.breakfast => rs.copyWith(breakfastEnabled: val),
+                  MealType.lunch => rs.copyWith(lunchEnabled: val),
+                  MealType.snacks => rs.copyWith(snacksEnabled: val),
+                  MealType.dinner => rs.copyWith(dinnerEnabled: val),
+                };
+                ref.read(settingsProvider.notifier).updateReminderSettings(rs);
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -476,9 +662,9 @@ class _OffsetChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.2)),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -545,7 +731,7 @@ class _ThemeChip extends StatelessWidget {
         duration: AppDimensions.animFast,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? AppColors.primary : AppColors.primary.withOpacity(0.08),
+          color: selected ? AppColors.primary : AppColors.primary.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
@@ -627,6 +813,138 @@ class _SoundPickerSheetState extends State<_SoundPickerSheet> {
               title: Text(_sounds[i]),
               onChanged: (v) => setState(() => _selected = v!),
               activeColor: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: AppDimensions.bottomNavHeight),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Reminder Offset Picker Sheet ──────────────────────────────────────────────
+
+class _ReminderOffsetPickerSheet extends ConsumerStatefulWidget {
+  final MealType type;
+  final int initialStart;
+  final int initialEnd;
+  final bool initialEnabled;
+
+  const _ReminderOffsetPickerSheet({
+    required this.type,
+    required this.initialStart,
+    required this.initialEnd,
+    required this.initialEnabled,
+  });
+
+  @override
+  ConsumerState<_ReminderOffsetPickerSheet> createState() => _ReminderOffsetPickerSheetState();
+}
+
+class _ReminderOffsetPickerSheetState extends ConsumerState<_ReminderOffsetPickerSheet> {
+  late int _start;
+  late int _end;
+
+  static const _options = [
+    (-1, 'Disabled'),
+    (0, 'At meal time'),
+    (5, '5 minutes before'),
+    (10, '10 minutes before'),
+    (15, '15 minutes before'),
+    (30, '30 minutes before'),
+    (60, '1 hour before'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _start = widget.initialStart;
+    _end = widget.initialEnd;
+  }
+
+  void _save() {
+    final settings = ref.read(settingsProvider);
+    var rs = settings.reminderSettings;
+    rs = switch (widget.type) {
+      MealType.breakfast => rs.copyWith(breakfastStartOffset: _start, breakfastEndOffset: _end),
+      MealType.lunch => rs.copyWith(lunchStartOffset: _start, lunchEndOffset: _end),
+      MealType.snacks => rs.copyWith(snacksStartOffset: _start, snacksEndOffset: _end),
+      MealType.dinner => rs.copyWith(dinnerStartOffset: _start, dinnerEndOffset: _end),
+    };
+    ref.read(settingsProvider.notifier).updateReminderSettings(rs);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            margin: const EdgeInsets.only(top: 12, bottom: 16),
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.outlineVariant,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Text('${widget.type.displayName} Reminders',
+                    style: AppTypography.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700)),
+                const Spacer(),
+                TextButton(
+                  onPressed: _save,
+                  child: const Text('Save'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Start Reminder', style: AppTypography.sectionHeader.copyWith(fontSize: 14)),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  value: _start,
+                  decoration: InputDecoration(
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  ),
+                  items: _options.map((e) => DropdownMenuItem(value: e.$1, child: Text(e.$2))).toList(),
+                  onChanged: (v) => setState(() => _start = v!),
+                ),
+                
+                const SizedBox(height: 24),
+                
+                Text('End Reminder (Before meal ends)', style: AppTypography.sectionHeader.copyWith(fontSize: 14)),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  value: _end,
+                  decoration: InputDecoration(
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  ),
+                  items: _options.map((e) => DropdownMenuItem(value: e.$1, child: Text(e.$2))).toList(),
+                  onChanged: (v) => setState(() => _end = v!),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: AppDimensions.bottomNavHeight),

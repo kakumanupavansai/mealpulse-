@@ -30,3 +30,5 @@ ios/.symlinks/
 # OS
 .DS_Store
 Thumbs.db
+
+test_hive/

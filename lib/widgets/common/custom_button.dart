@@ -34,7 +34,7 @@ class AppFilledButton extends StatelessWidget {
         onPressed: isLoading ? null : onTap,
         style: FilledButton.styleFrom(
           backgroundColor: bg,
-          disabledBackgroundColor: bg.withOpacity(0.5),
+          disabledBackgroundColor: bg.withValues(alpha: 0.5),
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),

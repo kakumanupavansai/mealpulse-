@@ -16,6 +16,7 @@ abstract class NotificationService {
   Future<void> scheduleMealReminder({
     required Meal meal,
     required int offsetMinutes,
+    bool isEndReminder = false,
   });
 
   /// Cancels the reminder for a specific [mealId].
@@ -35,4 +36,7 @@ abstract class NotificationService {
 
   /// Shows an immediate test notification.
   Future<void> showTestNotification();
+
+  /// Schedules a test notification to fire after [duration] (e.g. 1 minute).
+  Future<void> scheduleTestNotificationIn(Duration duration);
 }

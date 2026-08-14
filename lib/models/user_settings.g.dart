@@ -24,13 +24,15 @@ class UserSettingsAdapter extends TypeAdapter<UserSettings> {
       is24HourFormat: fields[4] as bool,
       showNutritionInfo: fields[5] as bool,
       languageCode: fields[6] as String,
+      mealPreference: fields[7] as String? ?? 'Veg',
+      hasSelectedPreference: fields[8] as bool? ?? false,
     );
   }
 
   @override
   void write(BinaryWriter writer, UserSettings obj) {
     writer
-      ..writeByte(7)
+      ..writeByte(9)
       ..writeByte(0)
       ..write(obj.themeMode)
       ..writeByte(1)
@@ -44,7 +46,11 @@ class UserSettingsAdapter extends TypeAdapter<UserSettings> {
       ..writeByte(5)
       ..write(obj.showNutritionInfo)
       ..writeByte(6)
-      ..write(obj.languageCode);
+      ..write(obj.languageCode)
+      ..writeByte(7)
+      ..write(obj.mealPreference)
+      ..writeByte(8)
+      ..write(obj.hasSelectedPreference);
   }
 
   @override

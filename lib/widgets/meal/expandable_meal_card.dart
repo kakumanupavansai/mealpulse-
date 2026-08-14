@@ -90,13 +90,13 @@ class _ExpandableMealCardState extends ConsumerState<ExpandableMealCard>
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: _expanded
-              ? _accentColor.withOpacity(0.4)
+              ? _accentColor.withValues(alpha: 0.4)
               : (isDark ? AppColors.outlineDark : AppColors.outlineLight),
           width: _expanded ? 1.5 : 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: _accentColor.withOpacity(_expanded ? 0.12 : 0.05),
+            color: _accentColor.withValues(alpha: _expanded ? 0.12 : 0.05),
             blurRadius: _expanded ? 20 : 8,
             offset: const Offset(0, 4),
           ),
@@ -123,7 +123,7 @@ class _ExpandableMealCardState extends ConsumerState<ExpandableMealCard>
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.22),
+                        color: Colors.white.withValues(alpha: 0.22),
                         shape: BoxShape.circle,
                       ),
                       child: Center(
@@ -281,7 +281,11 @@ class _ExpandedBody extends StatelessWidget {
                       height: 8,
                       margin: const EdgeInsets.only(right: 10, top: 1),
                       decoration: BoxDecoration(
-                        color: accentColor,
+                        color: item.category == 'Non-Veg'
+                            ? AppColors.error
+                            : item.category == 'Special'
+                                ? AppColors.accent
+                                : accentColor,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -302,12 +306,35 @@ class _ExpandedBody extends StatelessWidget {
                           fontStyle: FontStyle.italic,
                         ),
                       ),
-                    if (item.isVegetarian)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: Icon(Icons.eco_rounded,
-                            size: 14, color: AppColors.success),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: (item.category == 'Non-Veg'
+                                ? AppColors.error
+                                : item.category == 'Special'
+                                    ? AppColors.accent
+                                    : AppColors.success)
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
                       ),
+                      child: Text(
+                        item.category == 'Non-Veg'
+                            ? '🍗 Non-Veg'
+                            : item.category == 'Special'
+                                ? '⭐ Special'
+                                : '🥦 Veg',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: item.category == 'Non-Veg'
+                              ? AppColors.error
+                              : item.category == 'Special'
+                                  ? AppColors.accent
+                                  : AppColors.success,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -336,13 +363,13 @@ class _EmptyItems extends StatelessWidget {
         Icon(Icons.restaurant_menu_outlined,
             size: 20,
             color:
-                Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.4)),
+                Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.4)),
         const SizedBox(width: 8),
         Text(
           'No menu items yet',
           style: TextStyle(
             color:
-                Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.6),
+                Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
             fontStyle: FontStyle.italic,
             fontSize: 13,
           ),

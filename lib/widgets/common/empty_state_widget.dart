@@ -33,13 +33,13 @@ class EmptyStateWidget extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(AppDimensions.spaceXXL),
               decoration: BoxDecoration(
-                color: AppColors.primaryContainer.withOpacity(0.5),
+                color: AppColors.primaryContainer.withValues(alpha: 0.5),
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 icon,
                 size: AppDimensions.iconXXL,
-                color: AppColors.primary.withOpacity(0.6),
+                color: AppColors.primary.withValues(alpha: 0.6),
               ),
             ),
             const SizedBox(height: AppDimensions.spaceXXL),

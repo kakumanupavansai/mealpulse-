@@ -30,6 +30,14 @@ class UserSettings extends Equatable {
   @HiveField(6)
   final String languageCode;
 
+  /// Preferred category: 'Veg', 'Non-Veg', or 'Special'.
+  @HiveField(7)
+  final String mealPreference;
+
+  /// Whether the user has explicitly selected a meal preference.
+  @HiveField(8)
+  final bool hasSelectedPreference;
+
   const UserSettings({
     this.themeMode = 'system',
     this.notificationsEnabled = true,
@@ -43,6 +51,8 @@ class UserSettings extends Equatable {
     this.is24HourFormat = false,
     this.showNutritionInfo = false,
     this.languageCode = 'en',
+    this.mealPreference = 'Veg',
+    this.hasSelectedPreference = false,
   });
 
   /// Default settings factory.
@@ -63,6 +73,8 @@ class UserSettings extends Equatable {
     bool? is24HourFormat,
     bool? showNutritionInfo,
     String? languageCode,
+    String? mealPreference,
+    bool? hasSelectedPreference,
   }) =>
       UserSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -73,6 +85,9 @@ class UserSettings extends Equatable {
         is24HourFormat: is24HourFormat ?? this.is24HourFormat,
         showNutritionInfo: showNutritionInfo ?? this.showNutritionInfo,
         languageCode: languageCode ?? this.languageCode,
+        mealPreference: mealPreference ?? this.mealPreference,
+        hasSelectedPreference:
+            hasSelectedPreference ?? this.hasSelectedPreference,
       );
 
   @override
@@ -84,5 +99,7 @@ class UserSettings extends Equatable {
         is24HourFormat,
         showNutritionInfo,
         languageCode,
+        mealPreference,
+        hasSelectedPreference,
       ];
 }

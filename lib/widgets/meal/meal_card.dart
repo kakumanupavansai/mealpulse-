@@ -60,7 +60,7 @@ class MealCard extends StatelessWidget {
               ? null
               : [
                   BoxShadow(
-                    color: _accentColor.withOpacity(0.08),
+                    color: _accentColor.withValues(alpha: 0.08),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -102,7 +102,7 @@ class MealCard extends StatelessWidget {
                         Text(
                           meal?.displayTime ?? _defaultTime,
                           style: AppTypography.mealCardSubtitle.copyWith(
-                            color: Colors.white.withOpacity(0.85),
+                            color: Colors.white.withValues(alpha: 0.85),
                           ),
                         ),
                       ],
@@ -219,15 +219,15 @@ class _MenuItemsList extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (item.isVegetarian)
-                  const Padding(
-                    padding: EdgeInsets.only(left: AppDimensions.spaceXS),
-                    child: Icon(
-                      Icons.eco_rounded,
-                      size: 12,
-                      color: AppColors.success,
-                    ),
-                  ),
+                const SizedBox(width: 4),
+                Text(
+                  item.category == 'Non-Veg'
+                      ? '🍗'
+                      : item.category == 'Special'
+                          ? '⭐'
+                          : '🥦',
+                  style: const TextStyle(fontSize: 11),
+                ),
               ],
             ),
           ),
@@ -259,13 +259,13 @@ class _EmptyMenuPlaceholder extends StatelessWidget {
         Icon(
           Icons.restaurant_menu_outlined,
           size: AppDimensions.iconMD,
-          color: theme.colorScheme.onSurfaceVariant.withOpacity(0.4),
+          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
         ),
         const SizedBox(width: AppDimensions.spaceSM),
         Text(
           AppStrings.menuNotImported,
           style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant.withOpacity(0.6),
+            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
             fontStyle: FontStyle.italic,
           ),
         ),

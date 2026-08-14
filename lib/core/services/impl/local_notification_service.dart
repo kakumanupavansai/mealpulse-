@@ -1,4 +1,6 @@
+import 'dart:developer' as dev;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import '../../../models/models.dart';
@@ -6,15 +8,11 @@ import '../notification_service.dart';
 
 /// Concrete implementation of [NotificationService] using
 /// `flutter_local_notifications` and the `timezone` package.
-///
-/// Notification IDs are deterministically assigned per meal type so that
-/// existing reminders can be cleanly cancelled and rescheduled.
 class LocalNotificationService implements NotificationService {
   static const _channelId   = 'mealpulse_reminders';
   static const _channelName = 'Meal Reminders';
   static const _channelDesc = 'Timely reminders before each meal';
 
-  // Stable base IDs per meal type (offset by day-of-year to avoid collisions)
   static const _idBreakfast = 100;
   static const _idLunch     = 200;
   static const _idSnacks    = 300;
@@ -34,6 +32,7 @@ class LocalNotificationService implements NotificationService {
 
     // Init timezone database
     tz_data.initializeTimeZones();
+    _configureLocalTimezone();
 
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosInit = DarwinInitializationSettings(
@@ -49,6 +48,54 @@ class LocalNotificationService implements NotificationService {
 
     await _plugin.initialize(initSettings);
     _initialized = true;
+
+    // Create high-importance notification channel on Android
+    final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (androidPlugin != null) {
+      const channel = AndroidNotificationChannel(
+        _channelId,
+        _channelName,
+        description: _channelDesc,
+        importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
+      );
+      await androidPlugin.createNotificationChannel(channel);
+    }
+  }
+
+  void _configureLocalTimezone() {
+    try {
+      final offset = DateTime.now().timeZoneOffset;
+      final locations = tz.timeZoneDatabase.locations;
+      tz.Location? matchedLoc;
+      for (final loc in locations.values) {
+        if (loc.currentTimeZone.offset == offset.inMilliseconds) {
+          matchedLoc = loc;
+          break;
+        }
+      }
+      if (matchedLoc != null) {
+        tz.setLocalLocation(matchedLoc);
+      } else {
+        tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
+      }
+    } catch (e) {
+      try {
+        tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
+      } catch (_) {}
+    }
+  }
+
+  Future<AndroidScheduleMode> _getScheduleMode() async {
+    try {
+      final isExactGranted = await Permission.scheduleExactAlarm.isGranted;
+      if (isExactGranted) {
+        return AndroidScheduleMode.exactAllowWhileIdle;
+      }
+    } catch (_) {}
+    return AndroidScheduleMode.inexactAllowWhileIdle;
   }
 
   // ─── Permissions ─────────────────────────────────────────────────────────
@@ -66,7 +113,6 @@ class LocalNotificationService implements NotificationService {
       return await androidPlugin.areNotificationsEnabled() ?? false;
     }
     if (iosPlugin != null) {
-      // On iOS, check by attempting a permission request (returns current state)
       final granted = await iosPlugin.requestPermissions(alert: false, badge: false, sound: false);
       return granted ?? false;
     }
@@ -103,26 +149,36 @@ class LocalNotificationService implements NotificationService {
   Future<void> scheduleMealReminder({
     required Meal meal,
     required int offsetMinutes,
+    bool isEndReminder = false,
+    String userPreference = 'Veg',
   }) async {
     _ensureInit();
     final scheduledTime = meal.scheduledDateTime
         .subtract(Duration(minutes: offsetMinutes));
 
-    // Skip meals in the past
     if (scheduledTime.isBefore(DateTime.now())) return;
 
     final tzScheduled = tz.TZDateTime.from(scheduledTime, tz.local);
-    final notifId     = _notifIdFor(meal);
+    final notifId     = _notifIdFor(meal, isEnd: isEndReminder);
     final mealName    = meal.type.displayName;
     final emoji       = meal.type.emoji;
 
+    final title = isEndReminder 
+        ? '$emoji $mealName ends in ${offsetMinutes}min'
+        : '$emoji $mealName in ${offsetMinutes}min';
+
+    final body = _buildBody(meal, preference: userPreference);
+    final mode = await _getScheduleMode();
+
+    dev.log('Scheduling reminder ID $notifId for $mealName at $tzScheduled (mode: $mode)');
+
     await _plugin.zonedSchedule(
       notifId,
-      '$emoji $mealName in ${offsetMinutes}min',
-      _buildBody(meal),
+      title,
+      body,
       tzScheduled,
       _buildDetails(),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: mode,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
@@ -131,11 +187,6 @@ class LocalNotificationService implements NotificationService {
   @override
   Future<void> cancelMealReminder(String mealId) async {
     _ensureInit();
-    // Cancel by iterating over possible type-based IDs derived from the mealId
-    // (Since we can't reverse-map, cancel all four base IDs that fall within
-    //  a reasonable date range — or keep a persistent ID→mealId registry.)
-    // Simpler: encode day-of-year in the ID during scheduling.
-    // For now, cancel pending notifications whose tag matches mealId.
     final pending = await _plugin.pendingNotificationRequests();
     for (final n in pending) {
       if (n.payload == mealId) {
@@ -161,23 +212,57 @@ class LocalNotificationService implements NotificationService {
   Future<void> rescheduleAll({
     required ReminderSettings settings,
     required List<DailyMenu> menus,
+    String userPreference = 'Veg',
   }) async {
     _ensureInit();
     await cancelAllReminders();
 
-    final offset = settings.offset.minutes;
-    final now    = DateTime.now();
+    final now = DateTime.now();
 
     for (final menu in menus) {
       for (final meal in menu.meals) {
-        // Skip if notifications are disabled for this meal type
         final enabled = _isMealTypeEnabled(meal.type, settings);
         if (!enabled) continue;
 
-        // Skip past meals
         if (meal.scheduledDateTime.isBefore(now)) continue;
 
-        await scheduleMealReminder(meal: meal, offsetMinutes: offset);
+        final startOffset = _getStartOffset(meal.type, settings);
+        final endOffset = _getEndOffset(meal.type, settings);
+
+        if (startOffset >= 0) {
+          await scheduleMealReminder(
+            meal: meal,
+            offsetMinutes: startOffset,
+            isEndReminder: false,
+            userPreference: userPreference,
+          );
+        }
+
+        if (endOffset >= 0) {
+          final endScheduledTime = meal.scheduledDateTime.add(const Duration(minutes: 60));
+          final remindTime = endScheduledTime.subtract(Duration(minutes: endOffset));
+          
+          if (remindTime.isAfter(now)) {
+            final tzScheduled = tz.TZDateTime.from(remindTime, tz.local);
+            final notifId     = _notifIdFor(meal, isEnd: true);
+            final mealName    = meal.type.displayName;
+            final emoji       = meal.type.emoji;
+            final mode        = await _getScheduleMode();
+
+            final title = '$emoji $mealName ends in ${endOffset}min';
+
+            await _plugin.zonedSchedule(
+              notifId,
+              title,
+              _buildBody(meal, preference: userPreference),
+              tzScheduled,
+              _buildDetails(),
+              androidScheduleMode: mode,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+            );
+          }
+        }
       }
     }
   }
@@ -185,19 +270,38 @@ class LocalNotificationService implements NotificationService {
   @override
   Future<void> showTestNotification() async {
     _ensureInit();
+    await requestPermission();
     await _plugin.show(
       _idTest,
-      '🍽️ MealPulse is ready!',
-      'You will receive meal reminders before each meal.',
+      '🍽️ MealPulse Test Notification',
+      'Notification system is active and working properly!',
       _buildDetails(),
+    );
+  }
+
+  @override
+  Future<void> scheduleTestNotificationIn(Duration duration) async {
+    _ensureInit();
+    await requestPermission();
+    final scheduledTime = DateTime.now().add(duration);
+    final tzScheduled = tz.TZDateTime.from(scheduledTime, tz.local);
+    final mode = await _getScheduleMode();
+
+    await _plugin.zonedSchedule(
+      _idTest + 1,
+      '🔔 Scheduled Test Reminder',
+      'Test notification delivered after ${duration.inMinutes} minute(s)!',
+      tzScheduled,
+      _buildDetails(),
+      androidScheduleMode: mode,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
     );
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
 
-  /// Derives a stable notification ID from the [meal] using its scheduled
-  /// date (day-of-year) and meal type, giving IDs in the range 100–431.
-  int _notifIdFor(Meal meal) {
+  int _notifIdFor(Meal meal, {bool isEnd = false}) {
     final dt = meal.scheduledDateTime;
     final dayOfYear = dt.difference(DateTime(dt.year)).inDays;
     final base = switch (meal.type) {
@@ -206,12 +310,14 @@ class LocalNotificationService implements NotificationService {
       MealType.snacks    => _idSnacks,
       MealType.dinner    => _idDinner,
     };
-    return base + (dayOfYear % 100);
+    return base + (isEnd ? 500 : 0) + (dayOfYear % 100);
   }
 
-  String _buildBody(Meal meal) {
-    final items = meal.items.take(3).map((i) => i.name).join(', ');
-    return items.isNotEmpty ? items : meal.type.displayName;
+  String _buildBody(Meal meal, {String preference = 'Veg'}) {
+    final matching = meal.items.where((i) => i.category == preference).toList();
+    final itemsToDisplay = matching.isNotEmpty ? matching : meal.items;
+    final itemsText = itemsToDisplay.take(3).map((i) => i.name).join(', ');
+    return itemsText.isNotEmpty ? '$itemsText (${preference})' : meal.type.displayName;
   }
 
   NotificationDetails _buildDetails() {
@@ -219,7 +325,7 @@ class LocalNotificationService implements NotificationService {
       _channelId,
       _channelName,
       channelDescription: _channelDesc,
-      importance: Importance.high,
+      importance: Importance.max,
       priority: Priority.high,
       icon: '@mipmap/ic_launcher',
       playSound: true,
@@ -239,6 +345,22 @@ class LocalNotificationService implements NotificationService {
         MealType.lunch     => settings.lunchEnabled,
         MealType.snacks    => settings.snacksEnabled,
         MealType.dinner    => settings.dinnerEnabled,
+      };
+
+  int _getStartOffset(MealType type, ReminderSettings settings) =>
+      switch (type) {
+        MealType.breakfast => settings.breakfastStartOffset,
+        MealType.lunch     => settings.lunchStartOffset,
+        MealType.snacks    => settings.snacksStartOffset,
+        MealType.dinner    => settings.dinnerStartOffset,
+      };
+
+  int _getEndOffset(MealType type, ReminderSettings settings) =>
+      switch (type) {
+        MealType.breakfast => settings.breakfastEndOffset,
+        MealType.lunch     => settings.lunchEndOffset,
+        MealType.snacks    => settings.snacksEndOffset,
+        MealType.dinner    => settings.dinnerEndOffset,
       };
 
   void _ensureInit() {

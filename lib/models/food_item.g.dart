@@ -25,13 +25,14 @@ class FoodItemAdapter extends TypeAdapter<FoodItem> {
       isGlutenFree: fields[5] as bool,
       allergenInfo: fields[6] as String?,
       nutritionInfoId: fields[7] as String?,
+      category: fields[8] as String? ?? 'Veg',
     );
   }
 
   @override
   void write(BinaryWriter writer, FoodItem obj) {
     writer
-      ..writeByte(8)
+      ..writeByte(9)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -47,7 +48,9 @@ class FoodItemAdapter extends TypeAdapter<FoodItem> {
       ..writeByte(6)
       ..write(obj.allergenInfo)
       ..writeByte(7)
-      ..write(obj.nutritionInfoId);
+      ..write(obj.nutritionInfoId)
+      ..writeByte(8)
+      ..write(obj.category);
   }
 
   @override

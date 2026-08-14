@@ -78,13 +78,21 @@ class ReminderSettingsAdapter extends TypeAdapter<ReminderSettings> {
       offset: fields[4] as ReminderOffset,
       soundName: fields[5] as String,
       vibrationEnabled: fields[6] as bool,
+      breakfastStartOffset: fields[7] == null ? 15 : fields[7] as int,
+      breakfastEndOffset: fields[8] == null ? -1 : fields[8] as int,
+      lunchStartOffset: fields[9] == null ? 15 : fields[9] as int,
+      lunchEndOffset: fields[10] == null ? -1 : fields[10] as int,
+      snacksStartOffset: fields[11] == null ? 15 : fields[11] as int,
+      snacksEndOffset: fields[12] == null ? -1 : fields[12] as int,
+      dinnerStartOffset: fields[13] == null ? 15 : fields[13] as int,
+      dinnerEndOffset: fields[14] == null ? -1 : fields[14] as int,
     );
   }
 
   @override
   void write(BinaryWriter writer, ReminderSettings obj) {
     writer
-      ..writeByte(7)
+      ..writeByte(15)
       ..writeByte(0)
       ..write(obj.breakfastEnabled)
       ..writeByte(1)
@@ -98,7 +106,23 @@ class ReminderSettingsAdapter extends TypeAdapter<ReminderSettings> {
       ..writeByte(5)
       ..write(obj.soundName)
       ..writeByte(6)
-      ..write(obj.vibrationEnabled);
+      ..write(obj.vibrationEnabled)
+      ..writeByte(7)
+      ..write(obj.breakfastStartOffset)
+      ..writeByte(8)
+      ..write(obj.breakfastEndOffset)
+      ..writeByte(9)
+      ..write(obj.lunchStartOffset)
+      ..writeByte(10)
+      ..write(obj.lunchEndOffset)
+      ..writeByte(11)
+      ..write(obj.snacksStartOffset)
+      ..writeByte(12)
+      ..write(obj.snacksEndOffset)
+      ..writeByte(13)
+      ..write(obj.dinnerStartOffset)
+      ..writeByte(14)
+      ..write(obj.dinnerEndOffset);
   }
 
   @override

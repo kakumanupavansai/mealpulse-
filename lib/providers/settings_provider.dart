@@ -3,10 +3,6 @@ import '../models/models.dart';
 import 'service_providers.dart';
 
 /// Provides the current [UserSettings], backed by Hive storage.
-///
-/// On first run, defaults are used until the user changes a setting.
-/// Every mutation immediately persists to Hive and, where relevant,
-/// reschedules local notifications.
 final settingsProvider =
     StateNotifierProvider<SettingsNotifier, UserSettings>((ref) {
   final storage      = ref.watch(storageServiceProvider);
@@ -29,7 +25,7 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
       final saved = await _storage.getSettings() as UserSettings;
       if (mounted) state = saved;
     } catch (_) {
-      // If Hive not yet populated, defaults remain
+      // Defaults remain
     }
   }
 
@@ -45,12 +41,12 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
   Future<void> _persistAndReschedule(UserSettings updated) async {
     await _persist(updated);
     try {
-      // Fetch current menus so we can reschedule
       final allMenus = await _storage.getAllDailyMenus() as List<DailyMenu>;
       if (allMenus.isNotEmpty) {
         await _notification.rescheduleAll(
           settings: updated.reminderSettings,
           menus:    allMenus,
+          userPreference: updated.mealPreference,
         );
       }
     } catch (_) {}
@@ -61,6 +57,15 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
   /// Updates the full settings object.
   Future<void> updateSettings(UserSettings settings) async {
     await _persistAndReschedule(settings);
+  }
+
+  /// Updates user preferred meal category ('Veg' | 'Non-Veg' | 'Special').
+  Future<void> setMealPreference(String category) async {
+    final updated = state.copyWith(
+      mealPreference: category,
+      hasSelectedPreference: true,
+    );
+    await _persistAndReschedule(updated);
   }
 
   /// Updates only the theme mode string ('light' | 'dark' | 'system').
@@ -95,6 +100,13 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
     } catch (_) {}
   }
 
+  /// Schedules a 1-minute test notification for physical verification.
+  Future<void> scheduleTestNotification1Min() async {
+    try {
+      await _notification.scheduleTestNotificationIn(const Duration(minutes: 1));
+    } catch (_) {}
+  }
+
   /// Requests notification permission from the OS.
   Future<bool> requestNotificationPermission() async {
     try {
@@ -102,5 +114,35 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Manually rebuilds the entire notification schedule
+  Future<void> rebuildNotificationSchedule() async {
+    try {
+      final allMenus = await _storage.getAllDailyMenus() as List<DailyMenu>;
+      await _notification.rescheduleAll(
+        settings: state.reminderSettings,
+        menus: allMenus,
+        userPreference: state.mealPreference,
+      );
+    } catch (_) {}
+  }
+
+  /// Gets a list of currently scheduled notification IDs
+  Future<List<int>> getScheduledNotificationIds() async {
+    try {
+      return await _notification.getScheduledNotificationIds() as List<int>;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Clears all local data, restores defaults, and cancels notifications
+  Future<void> clearAllData() async {
+    try {
+      await _storage.clearAll();
+      await _notification.cancelAllReminders();
+      state = UserSettings.defaults();
+    } catch (_) {}
   }
 }

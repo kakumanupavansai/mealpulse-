@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../providers/search_provider.dart';
-import '../../core/data/dummy_data.dart';
+import '../../core/services/storage_service.dart';
 import '../../models/meal_type.dart';
 import '../../widgets/common/empty_state_widget.dart';
 
@@ -63,6 +63,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               focusNode: _focus,
               onChanged: (v) =>
                   ref.read(searchQueryProvider.notifier).state = v,
+              onSubmitted: (v) {
+                if (v.trim().isNotEmpty) {
+                  final recents = ref.read(recentSearchesProvider);
+                  if (!recents.contains(v.trim())) {
+                    ref.read(recentSearchesProvider.notifier).state = [v.trim(), ...recents].take(5).toList();
+                  }
+                }
+              },
               style: AppTypography.textTheme.bodyLarge?.copyWith(
                 color: theme.colorScheme.onSurface,
               ),
@@ -95,23 +103,32 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ? _SearchIdleState(onSuggestionTap: (s) {
               _ctrl.text = s;
               ref.read(searchQueryProvider.notifier).state = s;
+              final recents = ref.read(recentSearchesProvider);
+              if (!recents.contains(s)) {
+                ref.read(recentSearchesProvider.notifier).state = [s, ...recents].take(5).toList();
+              }
             })
-          : results.isEmpty
-              ? _SearchEmptyState(query: query)
-              : _SearchResults(results: results),
+          : results.when(
+              data: (data) => data.isEmpty
+                  ? _SearchEmptyState(query: query)
+                  : _SearchResults(results: data),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (err, st) => Center(child: Text('Error: $err')),
+            ),
     );
   }
 }
 
 // ─── Idle State ───────────────────────────────────────────────────────────────
 
-class _SearchIdleState extends StatelessWidget {
+class _SearchIdleState extends ConsumerWidget {
   final void Function(String) onSuggestionTap;
   const _SearchIdleState({required this.onSuggestionTap});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final recents = ref.watch(recentSearchesProvider);
     final suggestions = [
       'Idli', 'Sambar', 'Biryani', 'Dal', 'Chapati', 'Paneer', 'Chai', 'Rice'
     ];
@@ -121,6 +138,50 @@ class _SearchIdleState extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (recents.isNotEmpty) ...[
+            Text(
+              'Recent Searches',
+              style: AppTypography.sectionHeader.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: recents
+                  .map(
+                    (s) => GestureDetector(
+                      onTap: () => onSuggestionTap(s),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.history_rounded, size: 14, color: theme.colorScheme.onSurfaceVariant),
+                            const SizedBox(width: 6),
+                            Text(
+                              s,
+                              style: TextStyle(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 28),
+          ],
           Text(
             'Popular Items',
             style: AppTypography.sectionHeader.copyWith(
@@ -142,7 +203,7 @@ class _SearchIdleState extends StatelessWidget {
                         color: AppColors.primaryContainer,
                         borderRadius: BorderRadius.circular(100),
                         border: Border.all(
-                            color: AppColors.primary.withOpacity(0.2)),
+                            color: AppColors.primary.withValues(alpha: 0.2)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -213,9 +274,9 @@ class _MealTypeChip extends StatelessWidget {
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
-          color: _accent.withOpacity(isDark ? 0.15 : 0.1),
+          color: _accent.withValues(alpha: isDark ? 0.15 : 0.1),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _accent.withOpacity(0.25)),
+          border: Border.all(color: _accent.withValues(alpha: 0.25)),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
@@ -240,15 +301,15 @@ class _MealTypeChip extends StatelessWidget {
 // ─── Results ──────────────────────────────────────────────────────────────────
 
 class _SearchResults extends StatelessWidget {
-  final List<SearchFoodResult> results;
+  final List<MealSearchResult> results;
   const _SearchResults({required this.results});
 
   @override
   Widget build(BuildContext context) {
     // Group by meal type
-    final grouped = <MealType, List<SearchFoodResult>>{};
+    final grouped = <MealType, List<MealSearchResult>>{};
     for (final r in results) {
-      grouped.putIfAbsent(r.mealType, () => []).add(r);
+      grouped.putIfAbsent(r.meal.type, () => []).add(r);
     }
 
     return ListView(
@@ -309,10 +370,10 @@ class _GroupHeader extends StatelessWidget {
 }
 
 class _ResultTile extends StatelessWidget {
-  final SearchFoodResult result;
+  final MealSearchResult result;
   const _ResultTile({required this.result});
 
-  Color get _accent => switch (result.mealType) {
+  Color get _accent => switch (result.meal.type) {
         MealType.breakfast => AppColors.breakfastColor,
         MealType.lunch => AppColors.lunchColor,
         MealType.snacks => AppColors.snacksColor,
@@ -322,6 +383,7 @@ class _ResultTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final food = result.foodItem;
     final isDark = theme.brightness == Brightness.dark;
 
     return Container(
@@ -340,7 +402,7 @@ class _ResultTile extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: _accent.withOpacity(0.12),
+              color: _accent.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
@@ -352,15 +414,15 @@ class _ResultTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  result.food.name,
+                  food.name,
                   style: AppTypography.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurface,
                   ),
                 ),
-                if (result.food.description != null)
+                if (food.description != null)
                   Text(
-                    result.food.description!,
+                    food.description!,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -368,28 +430,34 @@ class _ResultTile extends StatelessWidget {
               ],
             ),
           ),
-          if (result.food.isVegetarian)
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.successContainer,
-                borderRadius: BorderRadius.circular(100),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.eco_rounded,
-                      size: 10, color: AppColors.success),
-                  const SizedBox(width: 3),
-                  Text('Veg',
-                      style: TextStyle(
-                          color: AppColors.success,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600)),
-                ],
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: (food.category == 'Non-Veg'
+                      ? AppColors.error
+                      : food.category == 'Special'
+                          ? AppColors.accent
+                          : AppColors.success)
+                  .withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(100),
+            ),
+            child: Text(
+              food.category == 'Non-Veg'
+                  ? '🍗 Non-Veg'
+                  : food.category == 'Special'
+                      ? '⭐ Special'
+                      : '🥦 Veg',
+              style: TextStyle(
+                color: food.category == 'Non-Veg'
+                    ? AppColors.error
+                    : food.category == 'Special'
+                        ? AppColors.accent
+                        : AppColors.success,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
               ),
             ),
+          ),
         ],
       ),
     );

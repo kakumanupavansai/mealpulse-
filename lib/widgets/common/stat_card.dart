@@ -29,7 +29,7 @@ class StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final resolvedBg = bgColor ?? color.withOpacity(isDark ? 0.15 : 0.10);
+    final resolvedBg = bgColor ?? color.withValues(alpha: isDark ? 0.15 : 0.10);
 
     return Container(
       width: width,
@@ -41,13 +41,13 @@ class StatCard extends StatelessWidget {
         color: isDark ? AppColors.surfaceVariantDark : Colors.white,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: isDark ? AppColors.outlineDark : color.withOpacity(0.15),
+          color: isDark ? AppColors.outlineDark : color.withValues(alpha: 0.15),
         ),
         boxShadow: isDark
             ? null
             : [
                 BoxShadow(
-                  color: color.withOpacity(0.08),
+                  color: color.withValues(alpha: 0.08),
                   blurRadius: 12,
                   offset: const Offset(0, 4),
                 ),
@@ -126,7 +126,7 @@ class StatChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
       ),
       child: Row(

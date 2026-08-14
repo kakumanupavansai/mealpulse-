@@ -3,11 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_dimensions.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/date_utils.dart';
-import '../../core/utils/time_utils.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
 import '../../providers/meal_provider.dart';
@@ -16,6 +14,7 @@ import '../../providers/settings_provider.dart';
 import '../../routes/app_router.dart';
 import '../../widgets/common/section_title.dart';
 import '../../widgets/common/stat_card.dart';
+import '../../widgets/common/custom_button.dart';
 import '../../widgets/meal/expandable_meal_card.dart';
 
 /// MealPulse Home Screen — the primary dashboard.
@@ -24,12 +23,13 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // FutureProvider — use .value for non-null or fall through to null
     final nextMealAsync   = ref.watch(nextMealProvider);
     final todayMealsAsync = ref.watch(todayMealsProvider);
 
     final nextMeal   = nextMealAsync.value;
     final todayMeals = todayMealsAsync.value ?? [];
+    final isLoading  = todayMealsAsync.isLoading;
+    final hasData    = todayMeals.isNotEmpty;
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -42,36 +42,99 @@ class HomeScreen extends ConsumerWidget {
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 // ── Greeting ────────────────────────────────────────────────
-                _GreetingBanner(),
+                _GreetingBanner(nextMeal: nextMeal, hasData: hasData),
                 const SizedBox(height: 20),
 
-                // ── Next Meal Hero Card ──────────────────────────────────────
-                _NextMealHeroCard(meal: nextMeal),
-                const SizedBox(height: 28),
+                if (isLoading) ...[
+                  const Center(child: CircularProgressIndicator()),
+                  const SizedBox(height: 40),
+                ] else if (!hasData) ...[
+                  // ── No Menu Empty State ──────────────────────────────────
+                  _NoMenuImportedCard(
+                    onUpload: () => context.go(AppRoutes.upload),
+                  ),
+                  const SizedBox(height: 40),
+                ] else ...[
+                  // ── Next Meal Hero Card ────────────────────────────────────
+                  _NextMealHeroCard(meal: nextMeal),
+                  const SizedBox(height: 24),
 
-                // ── Today's Meals ────────────────────────────────────────────
-                SectionTitle(title: "Today's Meals"),
-                const SizedBox(height: 12),
-                ...todayMeals.map(
-                  (m) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: ExpandableMealCard(
-                      key: ValueKey(m.id),
-                      meal: m,
-                      initiallyExpanded: m.type == MealType.breakfast,
+                  // ── Quick Actions ──────────────────────────────────────────
+                  const _QuickActionsRow(),
+                  const SizedBox(height: 28),
+
+                  // ── Today's Meals ──────────────────────────────────────────
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      SectionTitle(title: "Today's Meals"),
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final pref = ref.watch(settingsProvider).mealPreference;
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              pref == 'Non-Veg' ? '🍗 Non-Veg' : pref == 'Special' ? '⭐ Special' : '🥦 Veg',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final pref = ref.watch(settingsProvider).mealPreference;
+                      return Row(
+                        children: [
+                          ChoiceChip(
+                            label: const Text('🥦 Veg', style: TextStyle(fontSize: 12)),
+                            selected: pref == 'Veg',
+                            onSelected: (_) => ref.read(settingsProvider.notifier).setMealPreference('Veg'),
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            label: const Text('🍗 Non-Veg', style: TextStyle(fontSize: 12)),
+                            selected: pref == 'Non-Veg',
+                            onSelected: (_) => ref.read(settingsProvider.notifier).setMealPreference('Non-Veg'),
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            label: const Text('⭐ Special', style: TextStyle(fontSize: 12)),
+                            selected: pref == 'Special',
+                            onSelected: (_) => ref.read(settingsProvider.notifier).setMealPreference('Special'),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  ...todayMeals.map(
+                    (m) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: ExpandableMealCard(
+                        key: ValueKey(m.id),
+                        meal: m,
+                        initiallyExpanded: m.type == MealType.breakfast,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
+                  const SizedBox(height: 16),
 
-                // ── Nutrition Preview ────────────────────────────────────────
-                SectionTitle(title: "Today's Nutrition"),
-                const SizedBox(height: 12),
-                const _NutritionGrid(),
-                const SizedBox(height: 28),
+                  // ── Nutrition Preview ────────────────────────────────────
+                  SectionTitle(title: "Today's Nutrition"),
+                  const SizedBox(height: 12),
+                  const _NutritionGrid(),
+                  const SizedBox(height: 28),
 
-                // ── Summary Card ─────────────────────────────────────────────
-                const _TodaySummaryCard(),
+                  // ── Summary Card ─────────────────────────────────────────
+                  const _TodaySummaryCard(),
+                ],
 
                 // Bottom space for FAB + nav bar
                 const SizedBox(height: 100),
@@ -159,11 +222,25 @@ class _HomeAppBar extends ConsumerWidget {
 // ─── Greeting ─────────────────────────────────────────────────────────────────
 
 class _GreetingBanner extends StatelessWidget {
+  final Meal? nextMeal;
+  final bool hasData;
+
+  const _GreetingBanner({this.nextMeal, required this.hasData});
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final greeting = MealDateUtils.greeting();
     final emoji = MealDateUtils.greetingEmoji();
+
+    String subtitle = "Here's your meal plan for today";
+    if (!hasData) {
+      subtitle = "No meals scheduled for today.";
+    } else if (nextMeal == null) {
+      subtitle = "All meals finished for today! 🎉";
+    } else {
+      subtitle = "Next: ${nextMeal!.type.displayName} at ${nextMeal!.displayTime}";
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -185,14 +262,114 @@ class _GreetingBanner extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Here\'s your meal plan for today',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 14,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                subtitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
           ),
         ),
       ],
+    );
+  }
+}
+
+// ─── Quick Actions ──────────────────────────────────────────────────────────────
+
+class _QuickActionsRow extends StatelessWidget {
+  const _QuickActionsRow();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        _QuickAction(
+          icon: Icons.search_rounded,
+          label: 'Search',
+          color: AppColors.primary,
+          onTap: () => context.push(AppRoutes.search),
+        ),
+        _QuickAction(
+          icon: Icons.camera_alt_rounded,
+          label: 'Scan Menu',
+          color: AppColors.accent,
+          onTap: () => context.go(AppRoutes.upload),
+        ),
+        _QuickAction(
+          icon: Icons.calendar_month_rounded,
+          label: 'Calendar',
+          color: AppColors.success,
+          onTap: () => context.go(AppRoutes.calendar),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: 24),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -260,7 +437,7 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: shadowColor.withOpacity(0.35),
+            color: shadowColor.withValues(alpha: 0.35),
             blurRadius: 24,
             offset: const Offset(0, 8),
           ),
@@ -296,7 +473,7 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.22),
+                        color: Colors.white.withValues(alpha: 0.22),
                         borderRadius: BorderRadius.circular(100),
                       ),
                       child: Text(
@@ -352,7 +529,7 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
                         Text(
                           'Starts in',
                           style: TextStyle(
-                              color: Colors.white.withOpacity(0.7),
+                              color: Colors.white.withValues(alpha: 0.7),
                               fontSize: 11,
                               fontWeight: FontWeight.w500),
                         ),
@@ -381,7 +558,7 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
                           Text(
                             '${meal.items.length} items',
                             style: TextStyle(
-                                color: Colors.white.withOpacity(0.7),
+                                color: Colors.white.withValues(alpha: 0.7),
                                 fontSize: 11),
                           ),
                           const SizedBox(height: 4),
@@ -398,7 +575,7 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
                             Text(
                               '+${meal.items.length - 2} more',
                               style: TextStyle(
-                                  color: Colors.white.withOpacity(0.7),
+                                  color: Colors.white.withValues(alpha: 0.7),
                                   fontSize: 11),
                             ),
                         ],
@@ -424,7 +601,7 @@ class _Circle extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(opacity),
+          color: Colors.white.withValues(alpha: opacity),
           shape: BoxShape.circle,
         ),
       );
@@ -441,7 +618,7 @@ class _NoMealCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.3),
+            color: AppColors.primary.withValues(alpha: 0.3),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -456,7 +633,7 @@ class _NoMealCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(100),
                 ),
                 child: Text(
@@ -481,7 +658,127 @@ class _NoMealCard extends StatelessWidget {
           Text(
             'You\'ve tracked all your meals. See you tomorrow!',
             style:
-                TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 13),
+                TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── No Menu Imported Card ────────────────────────────────────────────────────
+
+class _NoMenuImportedCard extends StatelessWidget {
+  final VoidCallback onUpload;
+  const _NoMenuImportedCard({required this.onUpload});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? [const Color(0xFF1E3A5F), const Color(0xFF1A2F4A)]
+              : [const Color(0xFFEFF6FF), const Color(0xFFDBEAFE)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              gradient: AppColors.primaryGradient,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.3),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.upload_file_rounded,
+                color: Colors.white, size: 32),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'No Meals Scheduled',
+            style: AppTypography.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Add your meals for today to see your schedule,\n'
+            'get smart reminders, and track nutrition.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: AppColors.primary.withValues(alpha: 0.7),
+              fontSize: 13,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 20),
+          AppFilledButton(
+            label: 'Import Menu',
+            icon: Icons.upload_rounded,
+            width: 180,
+            height: 46,
+            onTap: onUpload,
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Divider(
+                  color: AppColors.primary.withValues(alpha: 0.2),
+                  thickness: 1,
+                  endIndent: 12,
+                ),
+              ),
+              Text(
+                'OR',
+                style: TextStyle(
+                  color: AppColors.primary.withValues(alpha: 0.5),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+              Expanded(
+                child: Divider(
+                  color: AppColors.primary.withValues(alpha: 0.2),
+                  thickness: 1,
+                  indent: 12,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextButton.icon(
+            onPressed: () {
+              context.push(
+                AppRoutes.dailyMenuEdit,
+                extra: {'date': MealDateUtils.toIso(DateTime.now())},
+              );
+            },
+            icon: const Icon(Icons.edit_calendar_rounded, size: 20),
+            label: const Text('Create Menu Manually'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              textStyle: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),
@@ -490,6 +787,7 @@ class _NoMealCard extends StatelessWidget {
 }
 
 // ─── Nutrition Grid ───────────────────────────────────────────────────────────
+
 
 /// Per-meal estimated nutrition (calories, protein g, carbs g, fat g).
 const Map<MealType, List<int>> _kNutrition = {
@@ -589,7 +887,7 @@ class _TodaySummaryCard extends ConsumerWidget {
             ? null
             : [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
+                  color: Colors.black.withValues(alpha: 0.04),
                   blurRadius: 16,
                   offset: const Offset(0, 4),
                 ),

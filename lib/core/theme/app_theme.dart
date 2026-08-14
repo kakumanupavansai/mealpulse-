@@ -256,7 +256,7 @@ abstract final class AppTheme {
           color: colorScheme.onSurfaceVariant,
         ),
         hintStyle: AppTypography.textTheme.bodyMedium?.copyWith(
-          color: colorScheme.onSurfaceVariant.withOpacity(0.6),
+          color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppDimensions.spaceLG,

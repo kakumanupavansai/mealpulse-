@@ -4,7 +4,6 @@ import '../../core/constants/app_dimensions.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
-import '../../core/utils/time_utils.dart';
 
 /// The prominent "Next Meal" card shown at the top of the Home screen.
 /// Displays the upcoming meal with a large gradient banner and countdown.
@@ -37,7 +36,7 @@ class NextMealCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppDimensions.radiusXXL),
         boxShadow: [
           BoxShadow(
-            color: _shadowColor(meal.type).withOpacity(0.3),
+            color: _shadowColor(meal.type).withValues(alpha: 0.3),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -53,7 +52,7 @@ class NextMealCard extends StatelessWidget {
               width: 120,
               height: 120,
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.08),
+                color: Colors.white.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
             ),
@@ -65,7 +64,7 @@ class NextMealCard extends StatelessWidget {
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.06),
+                color: Colors.white.withValues(alpha: 0.06),
                 shape: BoxShape.circle,
               ),
             ),
@@ -85,7 +84,7 @@ class NextMealCard extends StatelessWidget {
                         vertical: AppDimensions.spaceXS,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
+                        color: Colors.white.withValues(alpha: 0.2),
                         borderRadius:
                             BorderRadius.circular(AppDimensions.radiusFull),
                       ),
@@ -124,7 +123,7 @@ class NextMealCard extends StatelessWidget {
                     Text(
                       meal.displayTime,
                       style: TextStyle(
-                        color: Colors.white.withOpacity(0.85),
+                        color: Colors.white.withValues(alpha: 0.85),
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                       ),
@@ -143,7 +142,7 @@ class NextMealCard extends StatelessWidget {
                         Text(
                           'Starts in',
                           style: TextStyle(
-                            color: Colors.white.withOpacity(0.75),
+                            color: Colors.white.withValues(alpha: 0.75),
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                           ),
@@ -155,7 +154,7 @@ class NextMealCard extends StatelessWidget {
                             color: Colors.white,
                             shadows: [
                               Shadow(
-                                color: Colors.black.withOpacity(0.15),
+                                color: Colors.black.withValues(alpha: 0.15),
                                 blurRadius: 4,
                               ),
                             ],
@@ -170,7 +169,7 @@ class NextMealCard extends StatelessWidget {
                           Text(
                             '${meal.items.length} items',
                             style: TextStyle(
-                              color: Colors.white.withOpacity(0.75),
+                              color: Colors.white.withValues(alpha: 0.75),
                               fontSize: 12,
                             ),
                           ),
@@ -221,7 +220,7 @@ class _NoNextMealCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppDimensions.radiusXXL),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.25),
+            color: AppColors.primary.withValues(alpha: 0.25),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -238,7 +237,7 @@ class _NoNextMealCard extends StatelessWidget {
                   vertical: AppDimensions.spaceXS,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
                 ),
                 child: Text(
@@ -265,7 +264,7 @@ class _NoNextMealCard extends StatelessWidget {
           Text(
             'Tap Upload to import your hostel menu and start getting meal reminders.',
             style: TextStyle(
-              color: Colors.white.withOpacity(0.80),
+              color: Colors.white.withValues(alpha: 0.80),
               fontSize: 13,
             ),
           ),
