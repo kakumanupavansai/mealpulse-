@@ -107,6 +107,9 @@ abstract final class AppStrings {
   static const String openSource = 'Open Source Licenses';
   static const String rateApp = 'Rate the App';
   static const String shareApp = 'Share App';
+  static const String shareMessage =
+      'I use MealPulse to get reminders for hostel meals. '
+      'It reads the mess menu and works offline.';
 
   // ─── Errors & Empty States ───────────────────────────────────────────────
   static const String errorGeneric = 'Something went wrong. Please try again.';

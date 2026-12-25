@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimensions.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/services/nutrition_estimator.dart';
+import '../../models/food_item.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
 import '../../providers/meal_provider.dart';
+import '../../providers/settings_provider.dart';
 
 /// A beautiful, expandable meal card showing meal info and food items.
 /// Supports favorite toggling (in-memory) and notification icon.
@@ -66,13 +69,6 @@ class _ExpandableMealCardState extends ConsumerState<ExpandableMealCard>
         MealType.lunch => AppColors.lunchColor,
         MealType.snacks => AppColors.snacksColor,
         MealType.dinner => AppColors.dinnerColor,
-      };
-
-  String get _mealTimeRange => switch (widget.meal.type) {
-        MealType.breakfast => '7:30 – 9:00 AM',
-        MealType.lunch => '12:30 – 1:30 PM',
-        MealType.snacks => '5:00 – 5:30 PM',
-        MealType.dinner => '8:00 – 9:00 PM',
       };
 
   @override
@@ -157,7 +153,7 @@ class _ExpandableMealCardState extends ConsumerState<ExpandableMealCard>
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                _mealTimeRange,
+                                widget.meal.displayTime,
                                 style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
@@ -184,8 +180,14 @@ class _ExpandableMealCardState extends ConsumerState<ExpandableMealCard>
                       icon: widget.meal.isReminderEnabled
                           ? Icons.notifications_active_rounded
                           : Icons.notifications_off_outlined,
-                      tooltip: 'Toggle reminder',
-                      onTap: () {},
+                      tooltip: widget.meal.isReminderEnabled
+                          ? 'Turn off this reminder'
+                          : 'Turn on this reminder',
+                      onTap: () => ref
+                          .read(menuNotifierProvider.notifier)
+                          .updateMeal(widget.meal.copyWith(
+                            isReminderEnabled: !widget.meal.isReminderEnabled,
+                          )),
                     ),
                     // Expand chevron
                     RotationTransition(
@@ -348,7 +350,7 @@ class _ExpandedBody extends StatelessWidget {
           const SizedBox(height: 12),
 
           // ── Quick Nutrition ───────────────────────────────────────────────
-          _NutritionRow(mealType: meal.type),
+          _NutritionRow(items: meal.items),
         ],
       ),
     );
@@ -379,18 +381,10 @@ class _EmptyItems extends StatelessWidget {
   }
 }
 
-class _NutritionRow extends StatelessWidget {
-  final MealType mealType;
+class _NutritionRow extends ConsumerWidget {
+  final List<FoodItem> items;
 
-  const _NutritionRow({required this.mealType});
-
-  // Inline nutrition values per meal type
-  static const Map<MealType, List<String>> _data = {
-    MealType.breakfast: ['350 kcal', '12 g', '55 g', '8 g'],
-    MealType.lunch: ['650 kcal', '22 g', '85 g', '18 g'],
-    MealType.snacks: ['210 kcal', '5 g', '28 g', '9 g'],
-    MealType.dinner: ['520 kcal', '18 g', '72 g', '12 g'],
-  };
+  const _NutritionRow({required this.items});
 
   static const _labels = ['Cal', 'Protein', 'Carbs', 'Fat'];
   static const _colors = [
@@ -401,16 +395,28 @@ class _NutritionRow extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
-    final values = _data[mealType]!;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preference = ref.watch(settingsProvider).mealPreference;
+    final estimate = NutritionEstimator.estimate(items, preference);
+    if (estimate == null) return const SizedBox.shrink();
+
+    String grams(double? value) => '${(value ?? 0).round()} g';
+    final values = [
+      '${(estimate.calories ?? 0).round()} kcal',
+      grams(estimate.proteinGrams),
+      grams(estimate.carbsGrams),
+      grams(estimate.fatGrams),
+    ];
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: List.generate(
         4,
-        (i) => _NutritionChip(
-          label: _labels[i],
-          value: values[i],
-          color: _colors[i],
+        (i) => Expanded(
+          child: _NutritionChip(
+            label: _labels[i],
+            value: values[i],
+            color: _colors[i],
+          ),
         ),
       ),
     );
@@ -434,6 +440,7 @@ class _NutritionChip extends StatelessWidget {
       children: [
         Text(
           value,
+          textAlign: TextAlign.center,
           style: TextStyle(
             color: color,
             fontSize: 13,

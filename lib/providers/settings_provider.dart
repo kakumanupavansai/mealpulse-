@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/models.dart';
+import '../core/services/notification_service.dart';
+import '../core/services/storage_service.dart';
+import 'meal_provider.dart';
 import 'service_providers.dart';
 
 /// Provides the current [UserSettings], backed by Hive storage.
@@ -11,9 +14,9 @@ final settingsProvider =
 });
 
 class SettingsNotifier extends StateNotifier<UserSettings> {
-  final dynamic _storage;      // StorageService
-  final dynamic _notification; // NotificationService
-  final Ref     _ref;
+  final StorageService _storage;
+  final NotificationService _notification;
+  final Ref _ref;
 
   SettingsNotifier(this._storage, this._notification, this._ref)
       : super(UserSettings.defaults()) {
@@ -22,7 +25,7 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
 
   Future<void> _loadFromHive() async {
     try {
-      final saved = await _storage.getSettings() as UserSettings;
+      final saved = await _storage.getSettings();
       if (mounted) state = saved;
     } catch (_) {
       // Defaults remain
@@ -40,16 +43,7 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
 
   Future<void> _persistAndReschedule(UserSettings updated) async {
     await _persist(updated);
-    try {
-      final allMenus = await _storage.getAllDailyMenus() as List<DailyMenu>;
-      if (allMenus.isNotEmpty) {
-        await _notification.rescheduleAll(
-          settings: updated.reminderSettings,
-          menus:    allMenus,
-          userPreference: updated.mealPreference,
-        );
-      }
-    } catch (_) {}
+    await _ref.read(reminderSchedulerProvider).sync();
   }
 
   // ─── Public API ───────────────────────────────────────────────────────────
@@ -81,11 +75,19 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
     await _persistAndReschedule(updated);
   }
 
-  /// Updates meal time for a given meal name (e.g. "Breakfast" → "08:00").
-  Future<void> updateMealTime(String mealName, String time) async {
-    final updated = Map<String, String>.from(state.mealTimes);
-    updated[mealName] = time;
-    await _persist(state.copyWith(mealTimes: updated));
+  /// Updates the usual time of [type] and moves upcoming meals to it.
+  Future<void> updateMealTime(MealType type, int hour, int minute) async {
+    final previous = state.timeFor(type);
+    final hh = hour.toString().padLeft(2, '0');
+    final mm = minute.toString().padLeft(2, '0');
+    await _persist(state.copyWith(
+      mealTimes: {...state.mealTimes, type.displayName: '$hh:$mm'},
+    ));
+    await _ref.read(menuNotifierProvider.notifier).moveUpcomingMeals(
+          type,
+          from: previous,
+          to: (hour: hour, minute: minute),
+        );
   }
 
   /// Updates reminder offset and per-meal toggles, then reschedules.
@@ -96,53 +98,48 @@ class SettingsNotifier extends StateNotifier<UserSettings> {
   /// Sends an immediate test notification.
   Future<void> sendTestNotification() async {
     try {
-      await _notification.showTestNotification();
+      await _notification.showTestNotification(state.reminderSettings);
     } catch (_) {}
   }
 
   /// Schedules a 1-minute test notification for physical verification.
   Future<void> scheduleTestNotification1Min() async {
     try {
-      await _notification.scheduleTestNotificationIn(const Duration(minutes: 1));
+      await _notification.scheduleTestNotificationIn(
+          const Duration(minutes: 1), state.reminderSettings);
     } catch (_) {}
   }
 
   /// Requests notification permission from the OS.
   Future<bool> requestNotificationPermission() async {
     try {
-      return await _notification.requestPermission() as bool;
+      return await _notification.requestPermission();
     } catch (_) {
       return false;
     }
   }
 
   /// Manually rebuilds the entire notification schedule
-  Future<void> rebuildNotificationSchedule() async {
-    try {
-      final allMenus = await _storage.getAllDailyMenus() as List<DailyMenu>;
-      await _notification.rescheduleAll(
-        settings: state.reminderSettings,
-        menus: allMenus,
-        userPreference: state.mealPreference,
-      );
-    } catch (_) {}
-  }
+  Future<void> rebuildNotificationSchedule() =>
+      _ref.read(reminderSchedulerProvider).sync();
 
   /// Gets a list of currently scheduled notification IDs
   Future<List<int>> getScheduledNotificationIds() async {
     try {
-      return await _notification.getScheduledNotificationIds() as List<int>;
+      return await _notification.getScheduledNotificationIds();
     } catch (_) {
       return [];
     }
   }
 
-  /// Clears all local data, restores defaults, and cancels notifications
+  /// Clears all local data, restores defaults, and cancels notifications.
   Future<void> clearAllData() async {
-    try {
-      await _storage.clearAll();
-      await _notification.cancelAllReminders();
-      state = UserSettings.defaults();
-    } catch (_) {}
+    await _storage.clearAll();
+    state = UserSettings.defaults();
+    await _notification.cancelAllReminders();
+    await _ref.read(menuNotifierProvider.notifier).refresh();
+    _ref.invalidate(favoritesProvider);
+    _ref.invalidate(importHistoryProvider);
+    _ref.invalidate(uploadStateProvider);
   }
 }

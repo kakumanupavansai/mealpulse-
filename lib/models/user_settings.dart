@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:equatable/equatable.dart';
+import 'meal_type.dart';
 import 'reminder_settings.dart';
 
 part 'user_settings.g.dart';
@@ -64,6 +65,17 @@ class UserSettings extends Equatable {
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
       };
+
+  /// The usual time of [type], or its default when none is saved.
+  ({int hour, int minute}) timeFor(MealType type) {
+    final parts = (mealTimes[type.displayName] ?? '').split(':');
+    final hour = int.tryParse(parts.first);
+    final minute = parts.length > 1 ? int.tryParse(parts[1]) : null;
+    if (hour == null || minute == null) {
+      return (hour: type.defaultHour, minute: type.defaultMinute);
+    }
+    return (hour: hour, minute: minute);
+  }
 
   UserSettings copyWith({
     String? themeMode,

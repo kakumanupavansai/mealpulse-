@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as dev;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +24,8 @@ final calendarMonthProvider =
 
 /// The central notifier that owns all CRUD operations on DailyMenus.
 /// Screens should call methods on this notifier and read state from the
-/// derived FutureProviders below, which re-read from Hive after each mutation.
+/// derived FutureProviders below, which watch this notifier and re-read from
+/// Hive after each mutation.
 final menuNotifierProvider =
     StateNotifierProvider<MenuNotifier, AsyncValue<List<DailyMenu>>>(
   (ref) => MenuNotifier(ref.read(storageServiceProvider), ref),
@@ -76,22 +78,13 @@ class MenuNotifier extends StateNotifier<AsyncValue<List<DailyMenu>>> {
   }
 
   Future<void> deleteMenu(String date) async {
-    final existing = await _storage.getDailyMenu(date);
-    if (existing != null) {
-      final notification = _ref.read(notificationServiceProvider);
-      for (final meal in existing.meals) {
-        await notification.cancelMealReminder(meal.id);
-      }
-    }
-    
     await _storage.deleteDailyMenu(date);
-    
+    _syncReminders();
     if (mounted) {
       state = AsyncValue.data(
         _current.where((m) => m.date != date).toList(),
       );
     }
-    _invalidateProviders(date);
   }
 
   /// Copies all meals from [fromDate] to [toDate].
@@ -111,7 +104,6 @@ class MenuNotifier extends StateNotifier<AsyncValue<List<DailyMenu>>> {
     _validateMeal(meal);
     final updated = await _storage.addMealToDay(meal.date, meal);
     _updateStateWith(updated);
-    _invalidateProviders(meal.date);
     return updated;
   }
 
@@ -120,18 +112,13 @@ class MenuNotifier extends StateNotifier<AsyncValue<List<DailyMenu>>> {
     _validateMeal(meal);
     final updated = await _storage.updateMealInDay(meal.date, meal);
     _updateStateWith(updated);
-    _invalidateProviders(meal.date);
     return updated;
   }
 
   /// Removes meal [mealId] from the DailyMenu for [date].
   Future<DailyMenu> deleteMeal(String date, String mealId) async {
-    final notification = _ref.read(notificationServiceProvider);
-    await notification.cancelMealReminder(mealId);
-
     final updated = await _storage.deleteMealFromDay(date, mealId);
     _updateStateWith(updated);
-    _invalidateProviders(date);
     return updated;
   }
 
@@ -162,17 +149,82 @@ class MenuNotifier extends StateNotifier<AsyncValue<List<DailyMenu>>> {
       );
     }
 
+    final time = (await _storage.getSettings()).timeFor(targetType);
     final copy = Meal(
       id: const Uuid().v4(),
       type: targetType,
       date: meal.date,
-      hour: targetType.defaultHour,
-      minute: targetType.defaultMinute,
+      hour: time.hour,
+      minute: time.minute,
       items: List<FoodItem>.from(meal.items),
       isReminderEnabled: meal.isReminderEnabled,
       notes: meal.notes != null ? '${meal.notes} (copy)' : null,
     );
     return addMeal(copy);
+  }
+
+  /// Moves today's and later meals of [type] to a new usual time.
+  ///
+  /// Only meals still at the previous usual time or the built-in default are
+  /// moved, so a time that was set by hand on one meal is kept.
+  Future<void> moveUpcomingMeals(
+    MealType type, {
+    required ({int hour, int minute}) from,
+    required ({int hour, int minute}) to,
+  }) async {
+    final today = MealDateUtils.toIso(MealDateUtils.today);
+    final builtIn = (hour: type.defaultHour, minute: type.defaultMinute);
+    final changed = <DailyMenu>[];
+    for (final menu in await _storage.getAllDailyMenus()) {
+      if (menu.date.compareTo(today) < 0) continue;
+      final updated = _retime(menu, (meal) {
+        final time = (hour: meal.hour, minute: meal.minute);
+        return meal.type == type && (time == from || time == builtIn)
+            ? to
+            : null;
+      });
+      if (updated != null) changed.add(updated);
+    }
+    if (changed.isNotEmpty) await _storage.saveDailyMenuBatch(changed);
+    await _load();
+    _syncReminders();
+  }
+
+  /// Gives freshly imported [menus] the usual meal times from Settings.
+  ///
+  /// The importers use built-in default times. A meal with any other time got
+  /// it from the menu file or from the user, and keeps it.
+  Future<void> applyUsualTimes(List<DailyMenu> menus) async {
+    final settings = await _storage.getSettings();
+    final changed = menus
+        .map((menu) => _retime(menu, (meal) {
+              final isDefault = meal.hour == meal.type.defaultHour &&
+                  meal.minute == meal.type.defaultMinute;
+              return isDefault ? settings.timeFor(meal.type) : null;
+            }))
+        .whereType<DailyMenu>()
+        .toList();
+    if (changed.isEmpty) return;
+    await _storage.saveDailyMenuBatch(changed);
+    await _load();
+  }
+
+  /// Copy of [menu] with the times from [timeFor], or null if none changed.
+  DailyMenu? _retime(
+    DailyMenu menu,
+    ({int hour, int minute})? Function(Meal) timeFor,
+  ) {
+    var changed = false;
+    final meals = menu.meals.map((meal) {
+      final time = timeFor(meal);
+      if (time == null ||
+          (time.hour == meal.hour && time.minute == meal.minute)) {
+        return meal;
+      }
+      changed = true;
+      return meal.copyWith(hour: time.hour, minute: time.minute);
+    }).toList();
+    return changed ? menu.copyWith(meals: meals) : null;
   }
 
   // ── Food Item CRUD ────────────────────────────────────────────────────────
@@ -236,6 +288,7 @@ class MenuNotifier extends StateNotifier<AsyncValue<List<DailyMenu>>> {
   }
 
   void _updateStateWith(DailyMenu menu) {
+    _syncReminders();
     if (!mounted) return;
     final current = List<DailyMenu>.from(_current);
     final idx = current.indexWhere((m) => m.date == menu.date);
@@ -247,20 +300,9 @@ class MenuNotifier extends StateNotifier<AsyncValue<List<DailyMenu>>> {
     state = AsyncValue.data(current);
   }
 
-  /// Invalidates derived providers that depend on meal data.
-  /// [affectedDate] is the ISO date that changed; used to scope invalidation.
-  void _invalidateProviders([String? affectedDate]) {
-    final today = MealDateUtils.toIso(MealDateUtils.today);
-    // Always refresh monthly and all-menus views
-    _ref.invalidate(monthlyMenuProvider);
-    _ref.invalidate(allMenusProvider);
-    // Only refresh today-specific providers when the affected date is today
-    if (affectedDate == null || affectedDate == today) {
-      _ref.invalidate(todayMenuProvider);
-      _ref.invalidate(todayMealsProvider);
-      _ref.invalidate(nextMealProvider);
-    }
-  }
+  /// Rebuilds reminders in the background after the saved menus change.
+  void _syncReminders() =>
+      unawaited(_ref.read(reminderSchedulerProvider).sync());
 }
 
 // ─── Derived FutureProviders ───────────────────────────────────────────────
@@ -296,16 +338,18 @@ final monthlyMenuProvider =
   });
 });
 
-/// The next upcoming meal based on current time; null when no menu today.
+/// The next meal today, or tomorrow once today's meals are over.
 final nextMealProvider = FutureProvider<Meal?>((ref) async {
   ref.watch(menuNotifierProvider);
   final storage = ref.watch(storageServiceProvider);
-  final today   = MealDateUtils.toIso(MealDateUtils.today);
-  final menu    = await storage.getDailyMenu(today);
-  if (menu == null) return null;
   final now = DateTime.now();
-  for (final meal in menu.meals) {
-    if (meal.scheduledDateTime.isAfter(now)) return meal;
+  for (final day in [now, DateTime(now.year, now.month, now.day + 1)]) {
+    final menu = await storage.getDailyMenu(MealDateUtils.toIso(day));
+    final upcoming = (menu?.meals ?? <Meal>[])
+        .where((m) => m.scheduledDateTime.isAfter(now))
+        .toList()
+      ..sort((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
+    if (upcoming.isNotEmpty) return upcoming.first;
   }
   return null;
 });
@@ -497,17 +541,8 @@ class UploadStateNotifier extends StateNotifier<UploadState> {
       }
     }
 
-    // Reschedule notifications (best-effort)
-    try {
-      final settings     = await storage.getSettings();
-      final notification = _ref.read(notificationServiceProvider);
-      await notification.rescheduleAll(
-        settings: settings.reminderSettings,
-        menus: menus,
-      );
-    } catch (e) {
-      dev.log('setSuccess: rescheduleAll error: $e');
-    }
+    await _ref.read(menuNotifierProvider.notifier).applyUsualTimes(menus);
+    await _ref.read(reminderSchedulerProvider).sync();
   }
 
   void setFailure(String message) =>
