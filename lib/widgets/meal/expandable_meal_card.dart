@@ -5,6 +5,7 @@ import '../../core/constants/app_dimensions.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
+import '../../providers/meal_preference_provider.dart';
 import '../../providers/meal_provider.dart';
 
 /// A beautiful, expandable meal card showing meal info and food items.
@@ -244,14 +245,16 @@ class _HeaderIconBtn extends StatelessWidget {
   }
 }
 
-class _ExpandedBody extends StatelessWidget {
+class _ExpandedBody extends ConsumerWidget {
   final Meal meal;
   final Color accentColor;
 
   const _ExpandedBody({required this.meal, required this.accentColor});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preference = ref.watch(mealPreferenceProvider);
+    final dishes = meal.items.dishesFor(preference);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -261,7 +264,7 @@ class _ExpandedBody extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── Food Items ────────────────────────────────────────────────────
-          if (meal.items.isNotEmpty) ...[
+          if (dishes.isNotEmpty) ...[
             Text(
               'Menu Items',
               style: AppTypography.textTheme.labelMedium?.copyWith(
@@ -271,7 +274,7 @@ class _ExpandedBody extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            ...meal.items.map(
+            ...dishes.map(
               (item) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
@@ -340,7 +343,11 @@ class _ExpandedBody extends StatelessWidget {
               ),
             ),
           ] else
-            _EmptyItems(),
+            _EmptyItems(
+              message: meal.items.isEmpty
+                  ? 'No menu items yet'
+                  : 'No $preference dishes in this meal',
+            ),
 
           // ── Divider ───────────────────────────────────────────────────────
           const SizedBox(height: 12),
@@ -356,6 +363,10 @@ class _ExpandedBody extends StatelessWidget {
 }
 
 class _EmptyItems extends StatelessWidget {
+  final String message;
+
+  const _EmptyItems({required this.message});
+
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -366,7 +377,7 @@ class _EmptyItems extends StatelessWidget {
                 Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.4)),
         const SizedBox(width: 8),
         Text(
-          'No menu items yet',
+          message,
           style: TextStyle(
             color:
                 Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),

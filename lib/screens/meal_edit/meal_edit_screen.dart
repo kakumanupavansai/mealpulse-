@@ -659,6 +659,9 @@ class _FoodItemEditorSheetState extends State<_FoodItemEditorSheet> {
       name: name,
       description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
       isVegetarian: _isVeg,
+      category: widget.existing?.category == 'Special'
+          ? 'Special'
+          : (_isVeg ? 'Veg' : 'Non-Veg'),
     );
     Navigator.pop(context, item);
   }

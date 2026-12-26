@@ -8,6 +8,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
+import '../../providers/meal_preference_provider.dart';
 import '../../providers/meal_provider.dart';
 import '../../providers/service_providers.dart';
 import '../../providers/settings_provider.dart';
@@ -26,7 +27,11 @@ class HomeScreen extends ConsumerWidget {
     final nextMealAsync   = ref.watch(nextMealProvider);
     final todayMealsAsync = ref.watch(todayMealsProvider);
 
-    final nextMeal   = nextMealAsync.value;
+    final preference = ref.watch(mealPreferenceProvider);
+    final upcoming   = nextMealAsync.value;
+    // For display only: the stored meal keeps all of its dishes.
+    final nextMeal   =
+        upcoming?.copyWith(items: upcoming.items.dishesFor(preference));
     final todayMeals = todayMealsAsync.value ?? [];
     final isLoading  = todayMealsAsync.isLoading;
     final hasData    = todayMeals.isNotEmpty;
