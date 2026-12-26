@@ -69,8 +69,8 @@ class StatCard extends StatelessWidget {
           const SizedBox(height: AppDimensions.spaceMD),
 
           // Value
-          RichText(
-            text: TextSpan(
+          Text.rich(
+            TextSpan(
               children: [
                 TextSpan(
                   text: value,
@@ -90,6 +90,8 @@ class StatCard extends StatelessWidget {
                   ),
               ],
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: AppDimensions.spaceXXS),
 

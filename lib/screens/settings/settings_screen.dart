@@ -5,8 +5,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimensions.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/meal_type.dart';
-import '../../providers/meal_provider.dart';
-import '../../providers/service_providers.dart';
+import '../../models/reminder_settings.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../routes/app_router.dart';
@@ -243,7 +242,7 @@ class SettingsScreen extends ConsumerWidget {
               iconColor: AppColors.info,
               iconBgColor: AppColors.infoContainer,
               title: 'Notification Sound',
-              subtitle: 'Default System Sound',
+              subtitle: ReminderSound.fromId(settings.reminderSettings.soundName).label,
               onTap: () => _showSoundPicker(context),
             ),
           ]),
@@ -390,15 +389,7 @@ class SettingsScreen extends ConsumerWidget {
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () async {
               Navigator.pop(dialogCtx);
-              // Clear Hive storage
-              final storage = ref.read(storageServiceProvider);
-              await storage.clearAll();
-              // Invalidate all meal providers so UI refreshes
-              ref.invalidate(allMenusProvider);
-              ref.invalidate(todayMenuProvider);
-              ref.invalidate(monthlyMenuProvider);
-              ref.invalidate(nextMealProvider);
-              ref.invalidate(todayMealsProvider);
+              await ref.read(settingsProvider.notifier).clearAllData();
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -481,12 +472,9 @@ class _MealTimingTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
-    final storedTime = settings.mealTimes[type.displayName] ?? '07:30';
     // Format stored 24h time → user-friendly 12h display
-    final timeParts = storedTime.split(':');
-    final h = int.tryParse(timeParts[0]) ?? 0;
-    final m = int.tryParse(timeParts.length > 1 ? timeParts[1] : '00') ?? 0;
-    final tod = TimeOfDay(hour: h, minute: m);
+    final time = settings.timeFor(type);
+    final tod = TimeOfDay(hour: time.hour, minute: time.minute);
     final displayTime = tod.format(context);
 
     final accent = switch (type) {
@@ -528,12 +516,8 @@ class _MealTimingTile extends ConsumerWidget {
     WidgetRef ref,
   ) async {
     final settings = ref.read(settingsProvider);
-    final stored = settings.mealTimes[type.displayName] ?? '07:30';
-    final parts = stored.split(':');
-    final initialTime = TimeOfDay(
-      hour: int.tryParse(parts[0]) ?? 7,
-      minute: int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 30,
-    );
+    final stored = settings.timeFor(type);
+    final initialTime = TimeOfDay(hour: stored.hour, minute: stored.minute);
 
     if (!context.mounted) return;
     final picked = await showTimePicker(
@@ -547,9 +531,9 @@ class _MealTimingTile extends ConsumerWidget {
     );
 
     if (picked == null) return;
-    final formatted =
-        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-    await ref.read(settingsProvider.notifier).updateMealTime(type.displayName, formatted);
+    await ref
+        .read(settingsProvider.notifier)
+        .updateMealTime(type, picked.hour, picked.minute);
   }
 }
 
@@ -749,25 +733,10 @@ class _ThemeChip extends StatelessWidget {
 
 // ─── Sound Picker Sheet ────────────────────────────────────────────────────────
 
-class _SoundPickerSheet extends StatefulWidget {
+class _SoundPickerSheet extends ConsumerWidget {
   @override
-  State<_SoundPickerSheet> createState() => _SoundPickerSheetState();
-}
-
-class _SoundPickerSheetState extends State<_SoundPickerSheet> {
-  int _selected = 0;
-
-  static const _sounds = [
-    'Default System Sound',
-    'Chime',
-    'Bell',
-    'Ding',
-    'Notification Tone',
-    'Silent (Vibrate Only)',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reminders = ref.watch(settingsProvider).reminderSettings;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -806,14 +775,21 @@ class _SoundPickerSheetState extends State<_SoundPickerSheet> {
           const Divider(height: 1),
           ListView.builder(
             shrinkWrap: true,
-            itemCount: _sounds.length,
-            itemBuilder: (_, i) => RadioListTile<int>(
-              value: i,
-              groupValue: _selected,
-              title: Text(_sounds[i]),
-              onChanged: (v) => setState(() => _selected = v!),
-              activeColor: AppColors.primary,
-            ),
+            itemCount: ReminderSound.values.length,
+            itemBuilder: (_, i) {
+              final sound = ReminderSound.values[i];
+              return RadioListTile<ReminderSound>(
+                value: sound,
+                groupValue: ReminderSound.fromId(reminders.soundName),
+                title: Text(sound.label),
+                onChanged: (_) => ref
+                    .read(settingsProvider.notifier)
+                    .updateReminderSettings(
+                      reminders.copyWith(soundName: sound.id),
+                    ),
+                activeColor: AppColors.primary,
+              );
+            },
           ),
           const SizedBox(height: AppDimensions.bottomNavHeight),
         ],

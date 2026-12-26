@@ -5,19 +5,13 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import '../../../models/models.dart';
 import '../notification_service.dart';
+import '../reminder_planner.dart';
 
 /// Concrete implementation of [NotificationService] using
 /// `flutter_local_notifications` and the `timezone` package.
 class LocalNotificationService implements NotificationService {
-  static const _channelId   = 'mealpulse_reminders';
-  static const _channelName = 'Meal Reminders';
   static const _channelDesc = 'Timely reminders before each meal';
-
-  static const _idBreakfast = 100;
-  static const _idLunch     = 200;
-  static const _idSnacks    = 300;
-  static const _idDinner    = 400;
-  static const _idTest      = 999;
+  static const _idTest = 1;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -48,21 +42,6 @@ class LocalNotificationService implements NotificationService {
 
     await _plugin.initialize(initSettings);
     _initialized = true;
-
-    // Create high-importance notification channel on Android
-    final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    if (androidPlugin != null) {
-      const channel = AndroidNotificationChannel(
-        _channelId,
-        _channelName,
-        description: _channelDesc,
-        importance: Importance.high,
-        playSound: true,
-        enableVibration: true,
-      );
-      await androidPlugin.createNotificationChannel(channel);
-    }
   }
 
   void _configureLocalTimezone() {
@@ -146,56 +125,6 @@ class LocalNotificationService implements NotificationService {
   // ─── Scheduling ───────────────────────────────────────────────────────────
 
   @override
-  Future<void> scheduleMealReminder({
-    required Meal meal,
-    required int offsetMinutes,
-    bool isEndReminder = false,
-    String userPreference = 'Veg',
-  }) async {
-    _ensureInit();
-    final scheduledTime = meal.scheduledDateTime
-        .subtract(Duration(minutes: offsetMinutes));
-
-    if (scheduledTime.isBefore(DateTime.now())) return;
-
-    final tzScheduled = tz.TZDateTime.from(scheduledTime, tz.local);
-    final notifId     = _notifIdFor(meal, isEnd: isEndReminder);
-    final mealName    = meal.type.displayName;
-    final emoji       = meal.type.emoji;
-
-    final title = isEndReminder 
-        ? '$emoji $mealName ends in ${offsetMinutes}min'
-        : '$emoji $mealName in ${offsetMinutes}min';
-
-    final body = _buildBody(meal, preference: userPreference);
-    final mode = await _getScheduleMode();
-
-    dev.log('Scheduling reminder ID $notifId for $mealName at $tzScheduled (mode: $mode)');
-
-    await _plugin.zonedSchedule(
-      notifId,
-      title,
-      body,
-      tzScheduled,
-      _buildDetails(),
-      androidScheduleMode: mode,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-    );
-  }
-
-  @override
-  Future<void> cancelMealReminder(String mealId) async {
-    _ensureInit();
-    final pending = await _plugin.pendingNotificationRequests();
-    for (final n in pending) {
-      if (n.payload == mealId) {
-        await _plugin.cancel(n.id);
-      }
-    }
-  }
-
-  @override
   Future<void> cancelAllReminders() async {
     _ensureInit();
     await _plugin.cancelAll();
@@ -212,156 +141,106 @@ class LocalNotificationService implements NotificationService {
   Future<void> rescheduleAll({
     required ReminderSettings settings,
     required List<DailyMenu> menus,
-    String userPreference = 'Veg',
+    required String userPreference,
   }) async {
     _ensureInit();
     await cancelAllReminders();
 
-    final now = DateTime.now();
-
-    for (final menu in menus) {
-      for (final meal in menu.meals) {
-        final enabled = _isMealTypeEnabled(meal.type, settings);
-        if (!enabled) continue;
-
-        if (meal.scheduledDateTime.isBefore(now)) continue;
-
-        final startOffset = _getStartOffset(meal.type, settings);
-        final endOffset = _getEndOffset(meal.type, settings);
-
-        if (startOffset >= 0) {
-          await scheduleMealReminder(
-            meal: meal,
-            offsetMinutes: startOffset,
-            isEndReminder: false,
-            userPreference: userPreference,
-          );
-        }
-
-        if (endOffset >= 0) {
-          final endScheduledTime = meal.scheduledDateTime.add(const Duration(minutes: 60));
-          final remindTime = endScheduledTime.subtract(Duration(minutes: endOffset));
-          
-          if (remindTime.isAfter(now)) {
-            final tzScheduled = tz.TZDateTime.from(remindTime, tz.local);
-            final notifId     = _notifIdFor(meal, isEnd: true);
-            final mealName    = meal.type.displayName;
-            final emoji       = meal.type.emoji;
-            final mode        = await _getScheduleMode();
-
-            final title = '$emoji $mealName ends in ${endOffset}min';
-
-            await _plugin.zonedSchedule(
-              notifId,
-              title,
-              _buildBody(meal, preference: userPreference),
-              tzScheduled,
-              _buildDetails(),
-              androidScheduleMode: mode,
-              uiLocalNotificationDateInterpretation:
-                  UILocalNotificationDateInterpretation.absoluteTime,
-            );
-          }
-        }
-      }
+    final reminders = ReminderPlanner.plan(
+      settings: settings,
+      menus: menus,
+      preference: userPreference,
+      now: DateTime.now(),
+    );
+    final mode = await _getScheduleMode();
+    final details = _buildDetails(settings);
+    for (final r in reminders) {
+      await _schedule(r.id, r.title, r.body, r.time, details, mode,
+          payload: r.mealId);
     }
+    dev.log('Scheduled ${reminders.length} reminders (mode: $mode)');
   }
 
   @override
-  Future<void> showTestNotification() async {
+  Future<void> showTestNotification(ReminderSettings settings) async {
     _ensureInit();
     await requestPermission();
     await _plugin.show(
       _idTest,
       '🍽️ MealPulse Test Notification',
       'Notification system is active and working properly!',
-      _buildDetails(),
+      _buildDetails(settings),
     );
   }
 
   @override
-  Future<void> scheduleTestNotificationIn(Duration duration) async {
+  Future<void> scheduleTestNotificationIn(
+    Duration duration,
+    ReminderSettings settings,
+  ) async {
     _ensureInit();
     await requestPermission();
-    final scheduledTime = DateTime.now().add(duration);
-    final tzScheduled = tz.TZDateTime.from(scheduledTime, tz.local);
-    final mode = await _getScheduleMode();
-
-    await _plugin.zonedSchedule(
+    await _schedule(
       _idTest + 1,
       '🔔 Scheduled Test Reminder',
       'Test notification delivered after ${duration.inMinutes} minute(s)!',
-      tzScheduled,
-      _buildDetails(),
-      androidScheduleMode: mode,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
+      DateTime.now().add(duration),
+      _buildDetails(settings),
+      await _getScheduleMode(),
     );
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
 
-  int _notifIdFor(Meal meal, {bool isEnd = false}) {
-    final dt = meal.scheduledDateTime;
-    final dayOfYear = dt.difference(DateTime(dt.year)).inDays;
-    final base = switch (meal.type) {
-      MealType.breakfast => _idBreakfast,
-      MealType.lunch     => _idLunch,
-      MealType.snacks    => _idSnacks,
-      MealType.dinner    => _idDinner,
-    };
-    return base + (isEnd ? 500 : 0) + (dayOfYear % 100);
-  }
+  Future<void> _schedule(
+    int id,
+    String title,
+    String body,
+    DateTime time,
+    NotificationDetails details,
+    AndroidScheduleMode mode, {
+    String? payload,
+  }) =>
+      _plugin.zonedSchedule(
+        id,
+        title,
+        body,
+        tz.TZDateTime.from(time, tz.local),
+        details,
+        androidScheduleMode: mode,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: payload,
+      );
 
-  String _buildBody(Meal meal, {String preference = 'Veg'}) {
-    final matching = meal.items.where((i) => i.category == preference).toList();
-    final itemsToDisplay = matching.isNotEmpty ? matching : meal.items;
-    final itemsText = itemsToDisplay.take(3).map((i) => i.name).join(', ');
-    return itemsText.isNotEmpty ? '$itemsText (${preference})' : meal.type.displayName;
-  }
+  /// Android fixes a channel's sound and vibration when the channel is first
+  /// created, so each combination needs a channel of its own.
+  NotificationDetails _buildDetails(ReminderSettings settings) {
+    final sound = ReminderSound.fromId(settings.soundName);
+    final silent = sound == ReminderSound.silent;
+    final vibrate = settings.vibrationEnabled || silent;
+    final rawName = sound.androidResource;
 
-  NotificationDetails _buildDetails() {
-    const android = AndroidNotificationDetails(
-      _channelId,
-      _channelName,
+    final android = AndroidNotificationDetails(
+      'mealpulse_${sound.id}_${vibrate ? 'vibrate' : 'still'}',
+      'Meal Reminders (${sound.label}${vibrate || silent ? '' : ', no vibration'})',
       channelDescription: _channelDesc,
       importance: Importance.max,
       priority: Priority.high,
       icon: '@mipmap/ic_launcher',
-      playSound: true,
-      enableVibration: true,
+      playSound: !silent,
+      sound: rawName == null
+          ? null
+          : RawResourceAndroidNotificationSound(rawName),
+      enableVibration: vibrate,
     );
-    const ios = DarwinNotificationDetails(
+    final ios = DarwinNotificationDetails(
       presentAlert: true,
       presentBadge: true,
-      presentSound: true,
+      presentSound: !silent,
     );
-    return const NotificationDetails(android: android, iOS: ios);
+    return NotificationDetails(android: android, iOS: ios);
   }
-
-  bool _isMealTypeEnabled(MealType type, ReminderSettings settings) =>
-      switch (type) {
-        MealType.breakfast => settings.breakfastEnabled,
-        MealType.lunch     => settings.lunchEnabled,
-        MealType.snacks    => settings.snacksEnabled,
-        MealType.dinner    => settings.dinnerEnabled,
-      };
-
-  int _getStartOffset(MealType type, ReminderSettings settings) =>
-      switch (type) {
-        MealType.breakfast => settings.breakfastStartOffset,
-        MealType.lunch     => settings.lunchStartOffset,
-        MealType.snacks    => settings.snacksStartOffset,
-        MealType.dinner    => settings.dinnerStartOffset,
-      };
-
-  int _getEndOffset(MealType type, ReminderSettings settings) =>
-      switch (type) {
-        MealType.breakfast => settings.breakfastEndOffset,
-        MealType.lunch     => settings.lunchEndOffset,
-        MealType.snacks    => settings.snacksEndOffset,
-        MealType.dinner    => settings.dinnerEndOffset,
-      };
 
   void _ensureInit() {
     if (!_initialized) {

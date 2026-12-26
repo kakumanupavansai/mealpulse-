@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import 'core/services/impl/hive_storage_service.dart';
 import 'core/services/impl/local_notification_service.dart';
+import 'core/services/reminder_scheduler.dart';
 import 'core/theme/app_theme.dart';
 import 'models/daily_menu.dart';
 import 'models/food_item.dart';
@@ -49,6 +52,10 @@ Future<void> main() async {
     notification.initialize(),
   ]);
 
+  // Adds reminders for days that have come into range since the last launch.
+  final reminders = ReminderScheduler(storage, notification);
+  unawaited(reminders.sync());
+
   // ── Run App ─────────────────────────────────────────────────────────────
   runApp(
     ProviderScope(
@@ -56,6 +63,7 @@ Future<void> main() async {
         // Override the abstract providers with pre-initialised instances
         storageServiceProvider.overrideWithValue(storage),
         notificationServiceProvider.overrideWithValue(notification),
+        reminderSchedulerProvider.overrideWithValue(reminders),
       ],
       child: const MealPulseApp(),
     ),

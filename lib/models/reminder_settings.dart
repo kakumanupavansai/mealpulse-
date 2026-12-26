@@ -38,6 +38,28 @@ enum ReminderOffset {
       };
 }
 
+/// Sounds a reminder can play. [id] is what gets saved in
+/// [ReminderSettings.soundName].
+enum ReminderSound {
+  system('default', 'Default System Sound', null),
+  chime('chime', 'Chime', 'reminder_chime'),
+  bell('bell', 'Bell', 'reminder_bell'),
+  ding('ding', 'Ding', 'reminder_ding'),
+  tone('tone', 'Notification Tone', 'reminder_tone'),
+  silent('silent', 'Silent (Vibrate Only)', null);
+
+  final String id;
+  final String label;
+
+  /// Name of the file in android/app/src/main/res/raw, without extension.
+  final String? androidResource;
+
+  const ReminderSound(this.id, this.label, this.androidResource);
+
+  static ReminderSound fromId(String id) =>
+      values.firstWhere((s) => s.id == id, orElse: () => system);
+}
+
 /// Reminder settings for all meal types.
 @HiveType(typeId: 5)
 class ReminderSettings extends Equatable {

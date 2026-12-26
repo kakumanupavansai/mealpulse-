@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/services/nutrition_estimator.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
@@ -61,7 +62,13 @@ class HomeScreen extends ConsumerWidget {
                   const SizedBox(height: 40),
                 ] else ...[
                   // ── Next Meal Hero Card ────────────────────────────────────
-                  _NextMealHeroCard(meal: nextMeal),
+                  _NextMealHeroCard(
+                    meal: nextMeal,
+                    onMealStarted: () {
+                      ref.invalidate(nextMealProvider);
+                      ref.invalidate(todayMealsProvider);
+                    },
+                  ),
                   const SizedBox(height: 24),
 
                   // ── Quick Actions ──────────────────────────────────────────
@@ -95,20 +102,19 @@ class HomeScreen extends ConsumerWidget {
                   Consumer(
                     builder: (context, ref, _) {
                       final pref = ref.watch(settingsProvider).mealPreference;
-                      return Row(
+                      return Wrap(
+                        spacing: 8,
                         children: [
                           ChoiceChip(
                             label: const Text('🥦 Veg', style: TextStyle(fontSize: 12)),
                             selected: pref == 'Veg',
                             onSelected: (_) => ref.read(settingsProvider.notifier).setMealPreference('Veg'),
                           ),
-                          const SizedBox(width: 8),
                           ChoiceChip(
                             label: const Text('🍗 Non-Veg', style: TextStyle(fontSize: 12)),
                             selected: pref == 'Non-Veg',
                             onSelected: (_) => ref.read(settingsProvider.notifier).setMealPreference('Non-Veg'),
                           ),
-                          const SizedBox(width: 8),
                           ChoiceChip(
                             label: const Text('⭐ Special', style: TextStyle(fontSize: 12)),
                             selected: pref == 'Special',
@@ -244,7 +250,11 @@ class _GreetingBanner extends StatelessWidget {
     } else if (nextMeal == null) {
       subtitle = "All meals finished for today! 🎉";
     } else {
-      subtitle = "Next: ${nextMeal!.type.displayName} at ${nextMeal!.displayTime}";
+      final day = MealDateUtils.isToday(nextMeal!.scheduledDateTime)
+          ? ''
+          : 'tomorrow ';
+      subtitle =
+          "Next: ${nextMeal!.type.displayName} ${day}at ${nextMeal!.displayTime}";
     }
 
     return Column(
@@ -383,7 +393,11 @@ class _QuickAction extends StatelessWidget {
 
 class _NextMealHeroCard extends StatefulWidget {
   final Meal? meal;
-  const _NextMealHeroCard({this.meal});
+
+  /// Called once when the countdown reaches zero.
+  final VoidCallback onMealStarted;
+
+  const _NextMealHeroCard({this.meal, required this.onMealStarted});
 
   @override
   State<_NextMealHeroCard> createState() => _NextMealHeroCardState();
@@ -404,12 +418,16 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
     if (!mounted) return;
     if (widget.meal == null) return;
     final now = DateTime.now();
-    final target = DateTime(
-        now.year, now.month, now.day, widget.meal!.hour, widget.meal!.minute);
+    final target = widget.meal!.scheduledDateTime;
+    final wasRunning = _remaining > Duration.zero;
     setState(() {
       _remaining = target.isAfter(now) ? target.difference(now) : Duration.zero;
     });
+    if (wasRunning && _remaining == Duration.zero) widget.onMealStarted();
   }
+
+  bool get _isTomorrow =>
+      !MealDateUtils.isToday(widget.meal!.scheduledDateTime);
 
   @override
   void dispose() {
@@ -514,7 +532,9 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
                         color: Colors.white70, size: 14),
                     const SizedBox(width: 4),
                     Text(
-                      meal.displayTime,
+                      _isTomorrow
+                          ? 'Tomorrow, ${meal.displayTime}'
+                          : meal.displayTime,
                       style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 13,
@@ -554,36 +574,40 @@ class _NextMealHeroCardState extends State<_NextMealHeroCard> {
                         ),
                       ],
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 12),
                     // Items preview
                     if (meal.items.isNotEmpty)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${meal.items.length} items',
-                            style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.7),
-                                fontSize: 11),
-                          ),
-                          const SizedBox(height: 4),
-                          ...meal.items.take(2).map(
-                                (f) => Text(
-                                  f.name,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                          if (meal.items.length > 2)
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
                             Text(
-                              '+${meal.items.length - 2} more',
+                              '${meal.items.length} items',
                               style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.7),
                                   fontSize: 11),
                             ),
-                        ],
+                            const SizedBox(height: 4),
+                            ...meal.items.take(2).map(
+                                  (f) => Text(
+                                    f.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                            if (meal.items.length > 2)
+                              Text(
+                                '+${meal.items.length - 2} more',
+                                style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.7),
+                                    fontSize: 11),
+                              ),
+                          ],
+                        ),
                       ),
                   ],
                 ),
@@ -793,72 +817,77 @@ class _NoMenuImportedCard extends StatelessWidget {
 
 // ─── Nutrition Grid ───────────────────────────────────────────────────────────
 
-
-/// Per-meal estimated nutrition (calories, protein g, carbs g, fat g).
-const Map<MealType, List<int>> _kNutrition = {
-  MealType.breakfast: [350, 12, 55, 8],
-  MealType.lunch:     [650, 22, 85, 18],
-  MealType.snacks:    [210, 5,  28, 9],
-  MealType.dinner:    [520, 18, 72, 12],
-};
-
 class _NutritionGrid extends ConsumerWidget {
   const _NutritionGrid();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final meals = ref.watch(todayMealsProvider).value ?? [];
+    final preference = ref.watch(settingsProvider).mealPreference;
+    final total = NutritionEstimator.estimateDay(meals, preference);
 
-    // Aggregate nutrition from meals that actually have items
-    int totalCal = 0, totalProt = 0, totalCarbs = 0, totalFat = 0;
-    for (final m in meals) {
-      if (m.items.isEmpty) continue;
-      final n = _kNutrition[m.type]!;
-      totalCal   += n[0];
-      totalProt  += n[1];
-      totalCarbs += n[2];
-      totalFat   += n[3];
-    }
-    // Fall back to full-day estimate when no live data
-    if (totalCal == 0) {
-      totalCal = 1730; totalProt = 57; totalCarbs = 240; totalFat = 47;
+    if (total == null) {
+      return Text(
+        'No nutrition estimate is available for these dishes.',
+        style: AppTypography.textTheme.bodySmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
     }
 
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 1.4,
+    String format(double? value) => (value ?? 0).round().toString();
+
+    final cards = [
+      StatCard(
+        label: 'Calories',
+        value: format(total.calories),
+        unit: 'kcal',
+        icon: Icons.local_fire_department_rounded,
+        color: AppColors.breakfastColor,
+      ),
+      StatCard(
+        label: 'Protein',
+        value: format(total.proteinGrams),
+        unit: 'g',
+        icon: Icons.fitness_center_rounded,
+        color: AppColors.primary,
+      ),
+      StatCard(
+        label: 'Carbs',
+        value: format(total.carbsGrams),
+        unit: 'g',
+        icon: Icons.grain_rounded,
+        color: AppColors.success,
+      ),
+      StatCard(
+        label: 'Fat',
+        value: format(total.fatGrams),
+        unit: 'g',
+        icon: Icons.opacity_rounded,
+        color: AppColors.snacksColor,
+      ),
+    ];
+
+    // Rows size themselves to the cards. A grid with a fixed aspect ratio
+    // overflowed on narrow phones and with large text.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        StatCard(
-          label: 'Calories',
-          value: '$totalCal',
-          unit: 'kcal',
-          icon: Icons.local_fire_department_rounded,
-          color: AppColors.breakfastColor,
-        ),
-        StatCard(
-          label: 'Protein',
-          value: '$totalProt',
-          unit: 'g',
-          icon: Icons.fitness_center_rounded,
-          color: AppColors.primary,
-        ),
-        StatCard(
-          label: 'Carbs',
-          value: '$totalCarbs',
-          unit: 'g',
-          icon: Icons.grain_rounded,
-          color: AppColors.success,
-        ),
-        StatCard(
-          label: 'Fat',
-          value: '$totalFat',
-          unit: 'g',
-          icon: Icons.opacity_rounded,
-          color: AppColors.snacksColor,
+        for (var i = 0; i < cards.length; i += 2) ...[
+          Row(
+            children: [
+              Expanded(child: cards[i]),
+              const SizedBox(width: 12),
+              Expanded(child: cards[i + 1]),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        Text(
+          'Estimate for a typical $preference plate at each meal.',
+          style: AppTypography.textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ],
     );

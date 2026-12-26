@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimensions.dart';
 import '../../core/constants/app_strings.dart';
@@ -77,22 +78,10 @@ class AboutScreen extends StatelessWidget {
 
                 // ── Legal ─────────────────────────────────────────────────
                 _InfoGroup(
-                  title: 'Legal & Support',
+                  title: 'Legal',
                   rows: [],
                   child: Column(
                     children: [
-                      _LinkTile(
-                        icon: Icons.privacy_tip_outlined,
-                        label: 'Privacy Policy',
-                        onTap: () {},
-                      ),
-                      Divider(height: 1, indent: 56),
-                      _LinkTile(
-                        icon: Icons.description_outlined,
-                        label: 'Terms of Service',
-                        onTap: () {},
-                      ),
-                      Divider(height: 1, indent: 56),
                       _LinkTile(
                         icon: Icons.code_rounded,
                         label: 'Open Source Licenses',
@@ -108,28 +97,14 @@ class AboutScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () {},
+                        onPressed: () => SharePlus.instance.share(
+                          ShareParams(text: AppStrings.shareMessage),
+                        ),
                         icon: const Icon(Icons.share_rounded, size: 18),
                         label: const Text('Share App'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.primary,
                           side: const BorderSide(color: AppColors.primary),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () {},
-                        icon: const Icon(Icons.star_rounded, size: 18),
-                        label: const Text('Rate App'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.accent,
-                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),

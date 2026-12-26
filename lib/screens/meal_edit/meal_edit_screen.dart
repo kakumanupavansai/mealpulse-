@@ -13,6 +13,7 @@ import '../../models/food_item.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
 import '../../providers/meal_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../widgets/common/custom_button.dart';
 
 /// Full-page create / edit screen for a single [Meal].
@@ -45,8 +46,9 @@ class _MealEditScreenState extends ConsumerState<MealEditScreen> {
     super.initState();
     final m = widget.existingMeal;
     _type            = m?.type ?? MealType.breakfast;
-    _hour            = m?.hour ?? _type.defaultHour;
-    _minute          = m?.minute ?? _type.defaultMinute;
+    final usual      = ref.read(settingsProvider).timeFor(_type);
+    _hour            = m?.hour ?? usual.hour;
+    _minute          = m?.minute ?? usual.minute;
     _reminderEnabled = m?.isReminderEnabled ?? true;
     _date            = m?.date ?? widget.date ?? MealDateUtils.toIso(MealDateUtils.today);
     _items           = List<FoodItem>.from(m?.items ?? []);
@@ -197,9 +199,10 @@ class _MealEditScreenState extends ConsumerState<MealEditScreen> {
             onChanged: _isEditing
                 ? null // can't change type of an existing meal
                 : (t) => setState(() {
+                      final usual = ref.read(settingsProvider).timeFor(t);
                       _type   = t;
-                      _hour   = t.defaultHour;
-                      _minute = t.defaultMinute;
+                      _hour   = usual.hour;
+                      _minute = usual.minute;
                     }),
           ),
           const SizedBox(height: 20),

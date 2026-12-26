@@ -5,7 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimensions.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/data/dummy_data.dart';
+import '../../core/services/storage_service.dart';
 import '../../providers/meal_provider.dart';
 import '../../providers/service_providers.dart';
 import '../../widgets/common/custom_button.dart';
@@ -355,12 +355,7 @@ class UploadScreen extends ConsumerWidget {
             // ── Recent Uploads ─────────────────────────────────────────────
             SectionTitle(title: 'Recent Imports'),
             const SizedBox(height: 12),
-            ...DummyData.recentUploads.map(
-              (upload) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _RecentUploadTile(upload: upload),
-              ),
-            ),
+            const _RecentImports(),
           ],
         ),
       ),
@@ -693,9 +688,37 @@ class _TipBanner extends StatelessWidget {
 
 // ─── Recent Upload Tile ───────────────────────────────────────────────────────
 
-class _RecentUploadTile extends StatelessWidget {
-  final RecentUpload upload;
-  const _RecentUploadTile({required this.upload});
+class _RecentImports extends ConsumerWidget {
+  const _RecentImports();
+
+  static const _maxShown = 5;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(importHistoryProvider).valueOrNull ?? [];
+    if (history.isEmpty) {
+      return Text(
+        'Menus you import will be listed here.',
+        style: AppTypography.textTheme.bodySmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final record in history.take(_maxShown))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _RecentImportTile(record: record),
+          ),
+      ],
+    );
+  }
+}
+
+class _RecentImportTile extends StatelessWidget {
+  final ImportRecord record;
+  const _RecentImportTile({required this.record});
 
   @override
   Widget build(BuildContext context) {
@@ -717,16 +740,18 @@ class _RecentUploadTile extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: upload.type == UploadFileType.pdf
+              color: record.fileType == 'pdf'
                   ? AppColors.errorContainer
                   : AppColors.primaryContainer,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
-              upload.type == UploadFileType.pdf
+              record.fileType == 'pdf'
                   ? Icons.picture_as_pdf_rounded
-                  : Icons.image_rounded,
-              color: upload.type == UploadFileType.pdf
+                  : record.fileType == 'excel'
+                      ? Icons.table_chart_rounded
+                      : Icons.image_rounded,
+              color: record.fileType == 'pdf'
                   ? AppColors.error
                   : AppColors.primary,
               size: 22,
@@ -738,7 +763,7 @@ class _RecentUploadTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  upload.monthYear,
+                  record.monthYear,
                   style: AppTypography.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurface,
@@ -746,7 +771,7 @@ class _RecentUploadTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  upload.fileName,
+                  record.fileName,
                   style: TextStyle(
                     color: theme.colorScheme.onSurfaceVariant,
                     fontSize: 11,
@@ -767,7 +792,7 @@ class _RecentUploadTile extends StatelessWidget {
                   borderRadius: BorderRadius.circular(100),
                 ),
                 child: Text(
-                  '✓ ${upload.mealsCount} meals',
+                  '✓ ${record.daysImported} days',
                   style: TextStyle(
                     color: AppColors.success,
                     fontSize: 10,
@@ -777,7 +802,7 @@ class _RecentUploadTile extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                upload.daysAgoLabel,
+                record.daysAgoLabel,
                 style: TextStyle(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontSize: 11,
