@@ -30,11 +30,13 @@ dependencies:
   google_mlkit_text_recognition: ^0.13.1
 
   # File Handling
+  archive: ^3.6.1
   file_picker: ^8.1.2
   image_picker: ^1.1.2
 
   # PDF Viewer
   syncfusion_flutter_pdfviewer: ^33.2.13
+  syncfusion_flutter_pdf: ^33.2.13
 
   # Internationalization
   intl: ^0.20.2

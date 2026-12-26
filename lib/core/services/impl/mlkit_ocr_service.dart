@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:pdfx/pdfx.dart';
@@ -7,15 +6,9 @@ import 'package:path_provider/path_provider.dart';
 import '../../../models/models.dart';
 import '../../utils/date_utils.dart';
 import '../ocr_service.dart';
-
-/// Positional OCR line with bounding box info.
-class _SpatialLine {
-  final String text;
-  final Rect boundingBox;
-  final int pageIndex;
-
-  _SpatialLine(this.text, this.boundingBox, this.pageIndex);
-}
+import 'menu_table_parser.dart';
+import 'ocr_table_builder.dart';
+import 'pdf_text_reader.dart';
 
 /// Concrete OCR implementation using Google ML Kit on-device text recognition.
 class MlKitOcrService implements OcrService {
@@ -36,8 +29,8 @@ class MlKitOcrService implements OcrService {
       }
 
       onProgress?.call('Parsing menus...');
-      final spatialLines = _extractSpatialLines([recognized]);
-      final menus = await _parseSpatialOrText(spatialLines, raw, onProgress: onProgress);
+      final lines = _extractLines([recognized]);
+      final menus = await _parseLines(lines, raw, onProgress: onProgress);
       return OcrResult(rawText: raw, parsedMenus: menus, success: true);
     } catch (e) {
       return OcrResult.failure('OCR failed: $e');
@@ -71,8 +64,8 @@ class MlKitOcrService implements OcrService {
       }
 
       onProgress?.call('Parsing menus...');
-      final spatialLines = _extractSpatialLines(recognizedPages);
-      final menus = await _parseSpatialOrText(spatialLines, raw, onProgress: onProgress);
+      final lines = _extractLines(recognizedPages);
+      final menus = await _parseLines(lines, raw, onProgress: onProgress);
       return OcrResult(rawText: raw, parsedMenus: menus, success: true);
     } catch (e) {
       return OcrResult.failure('OCR failed: $e');
@@ -83,6 +76,10 @@ class MlKitOcrService implements OcrService {
 
   @override
   Future<OcrResult> extractFromPdf(String pdfPath, {void Function(String)? onProgress}) async {
+    onProgress?.call('Reading PDF...');
+    final fromText = await _readPdfText(pdfPath);
+    if (fromText != null) return fromText;
+
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     PdfDocument? document;
     final tempImages = <File>[];
@@ -98,8 +95,9 @@ class MlKitOcrService implements OcrService {
         final page = await document.getPage(i);
         onProgress?.call('Rendering page $i of $pageCount...');
         final pageImage = await page.render(
-          width: page.width * 2.0,
-          height: page.height * 2.0,
+          // Small menu print needs about 200 dpi to be recognised reliably.
+          width: page.width * 3.0,
+          height: page.height * 3.0,
           format: PdfPageImageFormat.jpeg,
         );
         await page.close();
@@ -126,8 +124,9 @@ class MlKitOcrService implements OcrService {
       }
 
       onProgress?.call('Parsing menus...');
-      final spatialLines = _extractSpatialLines(recognizedPages);
-      final menus = await _parseSpatialOrText(spatialLines, raw, onProgress: onProgress);
+      final lines = _extractLines(recognizedPages);
+      final menus = await _parseLines(lines, raw,
+          fileName: pdfPath.split('/').last, onProgress: onProgress);
       return OcrResult(rawText: raw, parsedMenus: menus, success: true);
     } catch (e) {
       return OcrResult.failure('Unable to process PDF: $e');
@@ -162,144 +161,47 @@ class MlKitOcrService implements OcrService {
         .trim();
   }
 
-  List<_SpatialLine> _extractSpatialLines(List<RecognizedText> pages) {
-    final List<_SpatialLine> lines = [];
-    for (int p = 0; p < pages.length; p++) {
-      for (final block in pages[p].blocks) {
-        for (final line in block.lines) {
-          final text = line.text.trim();
-          if (text.isNotEmpty) {
-            lines.add(_SpatialLine(text, line.boundingBox, p));
-          }
-        }
-      }
-    }
-    return lines;
-  }
+  List<OcrLine> _extractLines(List<RecognizedText> pages) => [
+        for (final (page, text) in pages.indexed)
+          for (final block in text.blocks)
+            for (final line in block.lines)
+              if (line.text.trim().isNotEmpty)
+                OcrLine(line.text.trim(), line.boundingBox, page),
+      ];
 
-  Future<List<DailyMenu>> _parseSpatialOrText(
-    List<_SpatialLine> spatialLines,
+  /// Reads the menu from the position of each line, whatever its layout.
+  /// Falls back to reading [rawText] top to bottom.
+  Future<List<DailyMenu>> _parseLines(
+    List<OcrLine> lines,
     String rawText, {
+    String? fileName,
     void Function(String)? onProgress,
   }) async {
-    // Attempt table extraction per page using spatial coordinates
-    final spatialMenus = _parseTableFromSpatialLines(spatialLines);
-    if (spatialMenus.isNotEmpty && _hasSufficientData(spatialMenus)) {
-      return spatialMenus;
-    }
-
-    // Fallback to sequential parsing
+    final menus = MenuTableParser()
+        .parse(OcrTableBuilder().build(lines), nameHint: fileName);
+    if (menus.isNotEmpty) return menus;
     return parseMenuText(preprocessText(rawText), onProgress: onProgress);
   }
 
-  bool _hasSufficientData(List<DailyMenu> menus) {
-    int totalItems = 0;
-    for (final m in menus) {
-      for (final meal in m.meals) {
-        totalItems += meal.items.length;
-      }
+  /// Reads a PDF that contains real text, or null when it is a scan or the
+  /// text does not hold a menu.
+  Future<OcrResult?> _readPdfText(String pdfPath) async {
+    try {
+      final lines =
+          await compute(PdfTextReader.read, await File(pdfPath).readAsBytes());
+      if (lines.isEmpty) return null;
+      final menus = MenuTableParser().parse(OcrTableBuilder().build(lines),
+          nameHint: pdfPath.split('/').last);
+      if (menus.isEmpty) return null;
+      return OcrResult(
+        rawText: lines.map((l) => l.text).join('\n'),
+        parsedMenus: menus,
+        success: true,
+      );
+    } catch (e) {
+      debugPrint('Could not read PDF text, using OCR instead: $e');
+      return null;
     }
-    return menus.isNotEmpty && totalItems >= menus.length * 2;
-  }
-
-  List<DailyMenu> _parseTableFromSpatialLines(List<_SpatialLine> lines) {
-    final Map<int, List<_SpatialLine>> pageMap = {};
-    for (final line in lines) {
-      pageMap.putIfAbsent(line.pageIndex, () => []).add(line);
-    }
-
-    final Map<String, _DayBuilder> dayBuilders = {};
-
-    for (final pageIndex in pageMap.keys) {
-      final pageLines = pageMap[pageIndex]!;
-      pageLines.sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
-
-      // 1. Find meal header columns across X coordinates
-      final Map<MealType, Rect> mealHeaders = {};
-      for (final line in pageLines) {
-        final meal = _tryParseMealType(line.text);
-        if (meal != null && !mealHeaders.containsKey(meal)) {
-          mealHeaders[meal] = line.boundingBox;
-        }
-      }
-
-      if (mealHeaders.length < 2) {
-        // Not enough horizontal columns, skip spatial parse for this page
-        continue;
-      }
-
-      // Order meal columns left to right
-      final sortedMealTypes = mealHeaders.keys.toList()
-        ..sort((a, b) => mealHeaders[a]!.left.compareTo(mealHeaders[b]!.left));
-
-      // 2. Identify vertical Date Rows (by Y coordinate)
-      final List<_DateRowSpec> dateRows = [];
-      for (final line in pageLines) {
-        final dates = _tryParseMultipleDates(line.text);
-        if (dates.isNotEmpty) {
-          dateRows.add(_DateRowSpec(dates, line.boundingBox.top));
-        }
-      }
-
-      if (dateRows.isEmpty) continue;
-
-      dateRows.sort((a, b) => a.topY.compareTo(b.topY));
-
-      // 3. Assign item lines to appropriate Date Row and Meal Column
-      for (int i = 0; i < pageLines.length; i++) {
-        final line = pageLines[i];
-        final text = line.text.trim();
-
-        // Skip lines that are meal or date headers
-        if (_tryParseMealType(text) != null || _tryParseMultipleDates(text).isNotEmpty) {
-          continue;
-        }
-
-        // Determine date row by Y position
-        _DateRowSpec? targetRow;
-        for (int r = 0; r < dateRows.length; r++) {
-          final current = dateRows[r];
-          final nextY = (r + 1 < dateRows.length) ? dateRows[r + 1].topY : double.infinity;
-          if (line.boundingBox.top >= current.topY - 15 && line.boundingBox.top < nextY - 5) {
-            targetRow = current;
-            break;
-          }
-        }
-
-        if (targetRow == null) continue;
-
-        // Determine meal column by X position
-        final centerX = line.boundingBox.center.dx;
-        MealType? targetMeal;
-        double minDistance = double.infinity;
-        for (final meal in sortedMealTypes) {
-          final headerBox = mealHeaders[meal]!;
-          final dist = (centerX - headerBox.center.dx).abs();
-          if (dist < minDistance) {
-            minDistance = dist;
-            targetMeal = meal;
-          }
-        }
-
-        if (targetMeal == null) continue;
-
-        // Determine category (Veg, Non-Veg, Special) & extract items
-        final categoryAndItems = _parseCategoryAndItems(text);
-        final category = categoryAndItems.category;
-        final items = categoryAndItems.items;
-
-        for (final d in targetRow.dates) {
-          final isoDate = MealDateUtils.toIso(d);
-          final builder = dayBuilders.putIfAbsent(isoDate, () => _DayBuilder(isoDate));
-          for (final item in items) {
-            builder.addItem(targetMeal, item, category: category);
-          }
-        }
-      }
-    }
-
-    return dayBuilders.values.map((b) => b.build()).toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
   }
 
   @override
@@ -481,6 +383,7 @@ class MlKitOcrService implements OcrService {
       'may': 5, 'jun': 6, 'jul': 7, 'aug': 8,
       'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
     };
+    if (name.length < 3) return 0;
     return months[name.toLowerCase().substring(0, 3)] ?? 0;
   }
 
@@ -570,12 +473,6 @@ class MlKitOcrService implements OcrService {
       builder.addItem(mealType, name, category: category);
     }
   }
-}
-
-class _DateRowSpec {
-  final List<DateTime> dates;
-  final double topY;
-  _DateRowSpec(this.dates, this.topY);
 }
 
 class _ParsedCategoryLine {

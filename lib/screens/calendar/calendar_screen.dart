@@ -7,6 +7,7 @@ import '../../core/utils/date_utils.dart';
 import '../../models/daily_menu.dart';
 import '../../models/meal.dart';
 import '../../models/meal_type.dart';
+import '../../providers/meal_preference_provider.dart';
 import '../../providers/meal_provider.dart';
 import 'package:go_router/go_router.dart';
 import '../../routes/app_router.dart';
@@ -522,12 +523,13 @@ class _DayBottomSheet extends StatelessWidget {
   }
 }
 
-class _SheetMealRow extends StatelessWidget {
+class _SheetMealRow extends ConsumerWidget {
   final Meal meal;
   const _SheetMealRow({required this.meal});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preference = ref.watch(mealPreferenceProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final accent = switch (meal.type) {
@@ -585,6 +587,7 @@ class _SheetMealRow extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 4,
                   children: meal.items
+                      .dishesFor(preference)
                       .map(
                         (f) => Container(
                           padding: const EdgeInsets.symmetric(
