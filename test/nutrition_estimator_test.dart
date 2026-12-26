@@ -25,6 +25,17 @@ void main() {
     expect(nonVeg.calories, isNot(special.calories));
   });
 
+  test('each preference counts the dishes its list shows', () {
+    List<String> names(String preference) =>
+        NutritionEstimator.itemsFor(lunch, preference)
+            .map((i) => i.category)
+            .toSet()
+            .toList();
+    expect(names('Veg'), ['Veg']);
+    expect(names('Non-Veg'), ['Veg', 'Non-Veg']);
+    expect(names('Special'), ['Veg', 'Non-Veg', 'Special']);
+  });
+
   test('the estimate follows the dishes, not the meal type', () {
     final light = NutritionEstimator.estimate([_item('Carrot Idly')], 'Veg')!;
     final heavy = NutritionEstimator.estimate([_item('Pav Bhaji')], 'Veg')!;

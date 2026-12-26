@@ -130,11 +130,15 @@ abstract final class NutritionEstimator {
 
   /// Dishes that somebody with [preference] would eat from [items].
   ///
-  /// Veg dishes are common to everyone. Non-Veg and Special each add their own
-  /// dishes on top of them.
+  /// Veg dishes are common to everyone and Non-Veg adds the non-veg ones.
+  /// Special keeps every dish, because a Special mess also serves the eggs and
+  /// chicken.
   static List<FoodItem> itemsFor(List<FoodItem> items, String preference) =>
       items
-          .where((i) => i.category == 'Veg' || i.category == preference)
+          .where((i) =>
+              preference == 'Special' ||
+              i.category == 'Veg' ||
+              i.category == preference)
           .toList();
 
   /// How much of a full serving of each starch fits on one plate. Somebody
